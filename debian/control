@@ -1,0 +1,92 @@
+Source: vtium
+Section: utils
+Priority: optional
+Maintainer: Aaron Bockelie <aaronsb@gmail.com>
+Rules-Requires-Root: no
+# vtium needs Rust 1.88 or later. Debian 13 carries 1.85, and
+# trixie-backports carries a newer one, so a build on Debian 13 enables
+# trixie-backports (README.md). The packages the build produces need no
+# backport.
+#
+# FontForge's build dependencies, from cmake to python3-pkg-resources, build
+# FontForge 20251009, which builds Cullet Mono's faces and is not shipped
+# (sources.tsv). FontForge's GUI is built too, because only the GUI build
+# prints the line "fontforge VERSION" that vtium's Cullet Mono tool reads.
+Build-Depends:
+ debhelper-compat (= 13),
+ cargo (>= 1.88),
+ rustc (>= 1.88),
+ pkgconf,
+ libudev-dev,
+ libxkbcommon-dev,
+ libsystemd-dev,
+ libseat-dev,
+ ncurses-bin,
+ python3,
+ cmake,
+ ninja-build,
+ libfreetype-dev,
+ libxml2-dev,
+ zlib1g-dev,
+ libglib2.0-dev,
+ libpython3-dev,
+ gettext,
+ libgtk-3-dev,
+ libgtkmm-3.0-dev,
+ libharfbuzz-dev,
+ libjpeg-dev,
+ libpng-dev,
+ libtiff-dev,
+ libgif-dev,
+ libspiro-dev,
+ libuninameslist-dev,
+ libwoff-dev,
+ python3-pkg-resources,
+Standards-Version: 4.7.2
+Homepage: https://github.com/vtium/vtium
+Vcs-Browser: https://github.com/vtium/vtium-debian
+Vcs-Git: https://github.com/vtium/vtium-debian.git
+
+Package: vtium
+Architecture: amd64
+Depends:
+ vtium-terminfo (= ${source:Version}),
+ ${misc:Depends},
+ ${shlibs:Depends},
+# The GPU path opens libEGL.so.1 and libgbm.so.1 when it makes its context,
+# so dpkg-shlibdeps cannot see them; without them vtium draws on the CPU.
+# Seat mode's PAM file, /etc/pam.d/vtium, registers vtium's session with
+# logind through pam_systemd.
+Recommends:
+ libegl1,
+ libegl-mesa0,
+ libgbm1,
+ libpam-systemd,
+Suggests:
+ kbd,
+Description: terminal for the Linux console, drawn through KMS/DRM
+ vtium is a terminal emulator for the Linux console. It runs on a virtual
+ terminal in place of the getty, opens the screen and the keyboards itself,
+ and draws through KMS/DRM, on the GPU or on the CPU.
+ .
+ This build has right-to-left text, pictures, seat mode through libseat and
+ logind, the frame filters that draw a look's effects, faster scrolling on
+ the CPU, and the privilege split that runs most of vtium without root. The
+ GPU path is on by default. It ships vtium-config, the font tool and glyph
+ helper, vtium-clipboard, the image helper vtium-image, and vtium's font
+ files: Terminus, GNU Unifont and Cullet Mono.
+ .
+ On a first install, the package gives vtium every free virtual terminal
+ with "vtium console enable --direct --all", from the next boot on.
+
+Package: vtium-terminfo
+Architecture: all
+Multi-Arch: foreign
+Depends:
+ ${misc:Depends},
+Description: terminfo entry xterm-vtium, for sessions in vtium
+ vtium is a terminal emulator for the Linux console that draws through
+ KMS/DRM. This package holds its terminfo entry, xterm-vtium, with its alias
+ vtium. The vtium package depends on it, and a machine that reaches a vtium
+ console over ssh installs it alone, so that programs there read the entry
+ that TERM=xterm-vtium names.

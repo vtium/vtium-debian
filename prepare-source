@@ -1,0 +1,130 @@
+#!/bin/bash
+# Lays out the tree that dpkg-buildpackage builds the packages in, from the
+# files sources.tsv pins, so that the build itself needs no network.
+#
+#   ./prepare-source [--cache DIR] OUT
+#
+# For each row of sources.tsv, prepare-source takes the file from the cache
+# DIR, or downloads it there with curl when it is missing, and checks its
+# SHA-256 against the row. It removes a copy whose SHA-256 differs and
+# stops, so a bad download is never built and never kept. The cache is
+# $XDG_CACHE_HOME/vtium-debian/sources by default, or ~/.cache/... without
+# XDG_CACHE_HOME.
+#
+# It then makes OUT/vtium-UPSTREAM, where UPSTREAM is the upstream part of
+# the version debian/changelog names, such as 0.1.0~alpha.13:
+#
+#   - vtium's release source, unpacked from vtium-VERSION.tar.gz;
+#   - the vendor archive unpacked over it, which adds vendor/ and
+#     .cargo/config.toml and replaces none of vtium's files, so that cargo
+#     builds with --frozen from vendor/ (vtium's docs/install.md);
+#   - this repository's debian/ folder;
+#   - debian/sources/, which holds every other pinned file: the crate
+#     manifest, the font sources and FontForge's source. debian/rules reads
+#     them from there.
+#
+# OUT must be missing or empty, so prepare-source never deletes a tree it
+# did not make. It refuses a debian/changelog whose version does not follow
+# the vtium release that sources.tsv pins: 0.1.0~alpha.13-N for
+# vtium-0.1.0-alpha.13.tar.gz.
+#
+# Needs bash, curl, sha256sum, tar and zstd.
+set -euo pipefail
+
+die() {
+	printf 'prepare-source: %s\n' "$*" >&2
+	exit 1
+}
+
+cache=${XDG_CACHE_HOME:-$HOME/.cache}/vtium-debian/sources
+while [ $# -gt 0 ]; do
+	case $1 in
+	--cache)
+		[ $# -ge 2 ] || die "--cache needs a folder"
+		cache=$2
+		shift 2
+		;;
+	-*) die "unknown option $1" ;;
+	*) break ;;
+	esac
+done
+[ $# = 1 ] || die "usage: prepare-source [--cache DIR] OUT"
+out=$1
+here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
+
+# The rows of sources.tsv, without its comments: name, SHA-256, address.
+mapfile -t rows < <(grep -v '^[[:space:]]*\(#\|$\)' "$here/sources.tsv")
+[ ${#rows[@]} -gt 0 ] || die "sources.tsv lists no file"
+
+# The release's version, from its source archive's name.
+version=
+for row in "${rows[@]}"; do
+	IFS=$'\t' read -r name _ _ <<<"$row"
+	if [[ $name =~ ^vtium-(.+)\.tar\.gz$ ]]; then
+		version=${BASH_REMATCH[1]}
+	fi
+done
+[ -n "$version" ] || die "sources.tsv names no vtium-VERSION.tar.gz"
+# The Debian upstream version: the hyphen before a pre-release becomes a
+# tilde, which dpkg sorts before the release itself.
+upstream=${version/-/\~}
+changelog=$(sed -n '1s/^vtium (\([^)]*\)).*/\1/p' "$here/debian/changelog")
+[ "${changelog%-*}" = "$upstream" ] ||
+	die "debian/changelog names version $changelog, and sources.tsv pins vtium $version, whose Debian version is $upstream-N"
+
+# fetch NAME SHA256 URL: the file in the cache, checked.
+fetch() {
+	local name=$1 sha=$2 url=$3 file=$cache/$1 got
+	if [ ! -f "$file" ]; then
+		echo "prepare-source: downloading $url"
+		curl -fsSL --proto =https --proto-redir =https --retry 3 --connect-timeout 30 \
+			--max-time 900 -o "$file.part" "$url" || {
+			rm -f "$file.part"
+			die "could not download $url"
+		}
+		mv "$file.part" "$file"
+	fi
+	got=$(sha256sum <"$file" | cut -d' ' -f1)
+	if [ "$got" != "$sha" ]; then
+		rm -f "$file"
+		die "$name has SHA-256 $got, and sources.tsv pins $sha; the copy is removed"
+	fi
+}
+
+mkdir -p "$cache"
+for row in "${rows[@]}"; do
+	IFS=$'\t' read -r name sha url <<<"$row"
+	[[ $sha =~ ^[0-9a-f]{64}$ ]] || die "the row for $name has no SHA-256"
+	fetch "$name" "$sha" "$url"
+done
+
+if [ -e "$out" ] && [ -n "$(ls -A "$out")" ]; then
+	die "$out is not empty"
+fi
+mkdir -p "$out"
+tree=$out/vtium-$upstream
+
+# git archive puts the source under vtium-VERSION/.
+mkdir "$tree.unpack"
+tar -xzf "$cache/vtium-$version.tar.gz" -C "$tree.unpack"
+[ -d "$tree.unpack/vtium-$version" ] || die "vtium-$version.tar.gz does not hold vtium-$version/"
+mv "$tree.unpack/vtium-$version" "$tree"
+rmdir "$tree.unpack"
+
+# The vendor archive adds vendor/ and .cargo/config.toml alone.
+vendor=$cache/vtium-$version-vendor.tar.zst
+stray=$(zstd -dc "$vendor" | tar -t | grep -v '^\(\./\)\?\(vendor\(/.*\)\?\|\.cargo/\?\|\.cargo/config\.toml\)$' || true)
+[ -z "$stray" ] || die "the vendor archive holds files outside vendor/ and .cargo/config.toml: $(head -3 <<<"$stray")"
+zstd -dc "$vendor" | tar -x -C "$tree"
+[ -f "$tree/.cargo/config.toml" ] || die "the vendor archive holds no .cargo/config.toml"
+
+cp -a "$here/debian" "$tree/debian"
+mkdir -p "$tree/debian/sources"
+for row in "${rows[@]}"; do
+	IFS=$'\t' read -r name _ _ <<<"$row"
+	case $name in
+	"vtium-$version.tar.gz" | "vtium-$version-vendor.tar.zst") ;;
+	*) cp "$cache/$name" "$tree/debian/sources/$name" ;;
+	esac
+done
+echo "prepare-source: $tree is ready; build it there with dpkg-buildpackage -b"

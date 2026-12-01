@@ -1,0 +1,21 @@
+#!/bin/sh
+# debian/cache-pinned PINS DIR links each source that vtium's pin file PINS
+# names into $XDG_CACHE_HOME/vtium/DIR, from debian/sources, where
+# prepare-source put it after checking its SHA-256 against sources.tsv.
+# vtium's font tools look for their sources in that cache, so they find
+# every source there, check it again against its pin, and download nothing.
+# When vtium's tree pins a source that sources.tsv does not list, the build
+# stops here and names it. The same step as _cache_pinned in vtium-arch's
+# recipes.
+set -eu
+[ $# = 2 ] || { echo "usage: debian/cache-pinned PINS DIR" >&2; exit 2; }
+: "${XDG_CACHE_HOME:?debian/rules sets XDG_CACHE_HOME}"
+cache=$XDG_CACHE_HOME/vtium/$2
+mkdir -p "$cache"
+awk -F'\t' '$1 == "source" { print $2 }' "$1" | while IFS= read -r file; do
+	if [ ! -f "debian/sources/$file" ]; then
+		echo "vtium's $1 pins $file, which sources.tsv does not list" >&2
+		exit 1
+	fi
+	ln -sf "$(pwd)/debian/sources/$file" "$cache/$file"
+done

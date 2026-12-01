@@ -1,0 +1,28 @@
+# The files the package builds from, each pinned by its SHA-256. prepare-source
+# downloads each one, checks it, and lays out the build tree from them; the
+# build itself then runs with no network. Columns, separated by one tab: the
+# file's name, its SHA-256 and the address it is downloaded from.
+#
+# The first three rows are files of a vtium release, which bump-release moves
+# to each new release, taking each SHA-256 from the release's SHA256SUMS: the
+# release's source (git archive of the signed tag), its vendor archive, which
+# holds the source of every outside crate vtium builds with, and the manifest
+# of those crates, which the package installs and debian/copyright is checked
+# against.
+#
+# The other rows are the sources vtium's pins name for its font files
+# (tools/fonts/pins.tsv and tools/cullet-mono/pins.tsv in vtium's tree),
+# with the SHA-256 each pin names, and FontForge 20251009, the release that
+# tools/cullet-mono/pins.tsv was made with. Debian 13 carries FontForge
+# 20230101, which builds Cullet Mono's faces with other bytes, so the build
+# compiles FontForge 20251009 from its source and runs it only to build the
+# faces; the package does not ship it. When a vtium release pins another
+# font source, debian/cache-pinned stops the build and names it, and a row
+# for it goes here.
+vtium-0.1.0-alpha.13.tar.gz	1675d2087e89224c60f6c5c1dda0ce3ec60bc87240dd063ec4f00c884b28c21e	https://github.com/vtium/vtium/releases/download/v0.1.0-alpha.13/vtium-0.1.0-alpha.13.tar.gz
+vtium-0.1.0-alpha.13-vendor.tar.zst	b8da9159d6f2382ac3c53430897d05f946c60e0e88d7376b4287efd6da9e7438	https://github.com/vtium/vtium/releases/download/v0.1.0-alpha.13/vtium-0.1.0-alpha.13-vendor.tar.zst
+vtium-0.1.0-alpha.13-dependencies.tsv	ecb1fb3e293639c3fbdae58cf3f4ffa85cfaca4b35d305841740536db8c29c41	https://github.com/vtium/vtium/releases/download/v0.1.0-alpha.13/vtium-0.1.0-alpha.13-dependencies.tsv
+terminus-font-4.49.1.tar.gz	d961c1b781627bf417f9b340693d64fc219e0113ad3a3af1a3424c7aa373ef79	https://downloads.sourceforge.net/project/terminus-font/terminus-font-4.49/terminus-font-4.49.1.tar.gz
+terminus-ttf-4.49.3.zip	0ead921d98d99a4590ffe6cd66dc037fc0a2ceea1c735d866ba73fe058257577	https://files.ax86.net/terminus-ttf/files/4.49.3/terminus-ttf-4.49.3.zip
+FontPatcher.zip	a8f11e511ed7c69e96680858c06b50a643ea7752e26d5cd13dd5e5cc53ab1760	https://github.com/ryanoasis/nerd-fonts/releases/download/v3.4.0/FontPatcher.zip
+fontforge-20251009.tar.xz	69046500185a5581b58139dfad30c0b3d8128f00ebbfddc31f2fcf877e329e52	https://github.com/fontforge/fontforge/releases/download/20251009/fontforge-20251009.tar.xz
