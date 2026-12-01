@@ -1,0 +1,132 @@
+name: build
+
+on:
+  # The pull_request trigger has no path filter. The job gate below is the
+  # check that main's branch rule requires, and a path filter that skipped
+  # this workflow would leave a pull request with no gate at all, which the
+  # rule can never pass.
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# A newer push to a pull request cancels the build of the older one. Runs on
+# main never cancel each other. The job publish compares the packaging's
+# version with the releases, so a run on main that GitHub dropped, or whose
+# gate failed, leaves nothing unpublished once a later run on main passes.
+concurrency:
+  group: build-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # ci/build-deb builds the packages in a debian:trixie container with the
+  # container's network off, lints them with lintian, and installs them in
+  # a fresh debian:trixie container, where it runs vtium --version and
+  # vtium check-config and removes and purges them again.
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      # The build of vtium and of FontForge, and the build image, fill much
+      # of the runner's disk. The runner's preinstalled .NET, Android,
+      # Haskell and CodeQL toolchains, which the build never uses, are
+      # removed to make room.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Build, lint and install the packages
+        env:
+          VTIUM_DEBIAN_CACHE: ${{ runner.temp }}/sources
+        run: ci/build-deb "$RUNNER_TEMP/out"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: debs
+          path: ${{ runner.temp }}/out/debs/
+          if-no-files-found: error
+
+  # The checks that read the repository rather than build it: the tests of
+  # bump-release, and shellcheck over every script.
+  check:
+    runs-on: ubuntu-24.04
+    container:
+      image: debian:trixie
+    steps:
+      - name: Install the tools
+        run: |
+          apt-get update -q
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+            ca-certificates git jq dpkg-dev shellcheck
+
+      # test-bump-release clones the repository, so the checkout carries
+      # the whole history.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Create the check user
+        run: |
+          useradd -m checker
+          chown -R checker:checker "$GITHUB_WORKSPACE"
+
+      - name: test-bump-release
+        run: su checker -c ./test-bump-release
+
+      - name: shellcheck
+        run: |
+          shellcheck bump-release test-bump-release prepare-source ci/build-deb ci/publish-release \
+            debian/vtium.postinst debian/vtium.prerm debian/vtium.postrm
+          shellcheck -s sh debian/cache-pinned
+
+  # One check whose name stays the same as jobs come and go, so that main's
+  # branch rule can require it: gate passes only when the packages built and
+  # every check passed. A cancelled or skipped job fails it too.
+  gate:
+    name: gate
+    needs: [build, check]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require the build and every check to have passed
+        run: |
+          echo "build=${{ needs.build.result }} check=${{ needs.check.result }}"
+          test "${{ needs.build.result }}" = success
+          test "${{ needs.check.result }}" = success
+
+  # On main, after the gate, ci/publish-release attaches the packages this
+  # run built, and their SHA256SUMS, to a release of this repository named
+  # for the vtium release they build from, unless that release already holds
+  # the packages of this version. One run publishes at a time. An apt
+  # repository, signed with a key of its own, comes later.
+  publish:
+    needs: gate
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    concurrency:
+      group: publish-release
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: debs
+          path: ${{ runner.temp }}/debs
+
+      - name: Publish the packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ci/publish-release "$RUNNER_TEMP/debs"

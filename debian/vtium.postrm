@@ -1,0 +1,91 @@
+#!/bin/bash
+# What dpkg runs after vtium's files are gone (vtium's ADR-1500 D5, D7). The
+# same steps as post_remove in vtium-arch's vtium.install.
+#
+# The links that vtium console disable --all could not give back, or that
+# were made by hand, outlive the package and now point at nothing; the
+# removal names each one and changes nothing. A getty comes back through
+# add-wants, which makes only its getty.target want: systemctl enable
+# getty@ttyN.service would also link autovt@ttyN.service to the getty, and
+# vtium console enable N refuses a VT whose own link names another console.
+#
+# dpkg keeps a removed package's configuration files, and an install after
+# the removal is then configured as an upgrade from the removed version. The
+# removal leaves a mark, which vtium.postinst reads, so that install claims
+# the free VTs as a first install does. A purge removes the mark.
+set -e
+
+removed_mark=/var/lib/vtium-debian/removed
+
+# The links to vtium's units, vtium@.service and vtium-seat@.service, under
+# /etc/systemd/system, one path a line, or nothing: the template link, each
+# VT's own link, and each VT's want at boot.
+_vtium_links() {
+	local l d=/etc/systemd/system
+	for l in "$d"/autovt@.service "$d"/autovt@tty*.service \
+		"$d"/getty.target.wants/vtium@tty*.service "$d"/getty.target.wants/vtium-seat@tty*.service; do
+		[ -L "$l" ] || continue
+		case $(readlink "$l") in
+		/usr/lib/systemd/system/vtium@.service | /usr/lib/systemd/system/vtium-seat@.service)
+			printf '%s\n' "$l" ;;
+		esac
+	done
+	return 0
+}
+
+_vtium_left() {
+	local l vt left='' getty='' records=/var/lib/vtium/console
+	while IFS= read -r l; do
+		[ -n "$l" ] || continue
+		left+="      sudo rm $l"$'\n'
+		case $l in
+		*/autovt@.service)
+			getty+="      sudo systemctl preset getty@.service"$'\n' ;;
+		*/autovt@*)
+			vt=${l##*@}
+			getty+="      sudo systemctl add-wants getty.target getty@${vt%.service}.service"$'\n' ;;
+		esac
+	done <<<"$(_vtium_links)"
+	left+=$getty
+	[ -n "$left" ] || return 0
+	printf '%s\n' "==> vtium is removed, but these links to vtium's units, vtium@.service and"
+	printf '%s\n' "    vtium-seat@.service, are left and point at nothing, so logind would"
+	printf '%s\n' "    start nothing on those VTs. Remove each, and enable its VT's getty at"
+	printf '%s\n' "    boot again. Where kmscon served a VT, skip that VT's add-wants line and"
+	printf '%s\n' "    link the VT to kmscon instead, as shown below:"
+	printf '%s' "$left"
+	printf '%s\n' "    The kmscon link, for a VT that kmscon served:"
+	printf '%s\n' "      sudo ln -s /usr/lib/systemd/system/kmsconvt@.service \\"
+	printf '%s\n' "        /etc/systemd/system/autovt@ttyN.service"
+	printf '%s\n' "    Then reload systemd:"
+	printf '%s\n' "      sudo systemctl daemon-reload"
+	printf '%s\n' "    Each getty starts at the next boot, or now, once vtium has stopped on its"
+	printf '%s\n' "    VT, with sudo systemctl start getty@ttyN.service. Started while vtium"
+	printf '%s\n' "    still runs there, the getty stops vtium, which ends every session on"
+	printf '%s\n' "    that VT."
+	if [ -n "$(ls -A "$records" 2>/dev/null)" ]; then
+		printf '%s\n' "    Or put back exactly what vtium console recorded in $records:"
+		printf '%s\n' "    install vtium again, run sudo vtium console disable --all, then remove it."
+	fi
+}
+
+case "$1" in
+remove)
+	mkdir -p "${removed_mark%/*}"
+	: >"$removed_mark"
+	_vtium_left || true
+	;;
+purge)
+	rm -f "$removed_mark"
+	rmdir --ignore-fail-on-non-empty "${removed_mark%/*}" 2>/dev/null || true
+	;;
+upgrade | failed-upgrade | abort-install | abort-upgrade | disappear) ;;
+*)
+	echo "postrm called with unknown argument '$1'" >&2
+	exit 1
+	;;
+esac
+
+#DEBHELPER#
+
+exit 0

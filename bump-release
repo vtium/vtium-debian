@@ -1,0 +1,225 @@
+#!/bin/bash
+# Moves the packaging to vtium's newest release, when vtium has published
+# one that is newer than the release the packaging builds.
+#
+#   ./bump-release              find the newest release and bump to it
+#   ./bump-release version TAG  print the Debian upstream version for TAG,
+#                               such as 0.1.0~alpha.6 for v0.1.0-alpha.6
+#
+# The packaging builds the release whose files the first three rows of
+# sources.tsv name: vtium-VERSION.tar.gz, vtium-VERSION-vendor.tar.zst and
+# vtium-VERSION-dependencies.tsv, each downloaded from the release's page,
+# github.com/vtium/vtium/releases/download/TAG/, and pinned by its SHA-256.
+# bump-release refuses to run when the three rows name different releases,
+# or when debian/changelog's newest entry names a version other than that
+# release's, such as 0.1.0~alpha.13-1 for v0.1.0-alpha.13.
+#
+# bump-release asks GitHub's API for vtium's releases, leaves out drafts,
+# and takes the release whose Debian version dpkg sorts highest. When that
+# release is not newer than the one the packaging builds, it prints nothing
+# and changes nothing. When it is newer, bump-release reads that release's
+# SHA256SUMS, which vtium's release workflow writes for every release file,
+# and fails if it lacks one of the three files. Then it rewrites the three
+# rows of sources.tsv with the new names, addresses and SHA-256 values,
+# adds an entry for the new version, Debian revision 1, at the head of
+# debian/changelog, rewrites the tag in the README's table of packages, and
+# prints these lines, which the watcher in .github/workflows/update.yml
+# reads as its step's outputs:
+#
+#   current=v0.1.0-alpha.5        the tag the packaging built before
+#   tag=v0.1.0-alpha.6            the tag it builds now
+#   version=0.1.0~alpha.6-1       the packages' new Debian version
+#   prerelease=true               whether GitHub marks the release a pre-release
+#   url=https://github.com/...    the release's page
+#
+# The Debian upstream version of a tag is the tag without its v, with a
+# tilde in place of the hyphen before a pre-release, so that dpkg sorts
+# 0.1.0~alpha.6 before 0.1.0. bump-release takes only tags of the form
+# vX.Y.Z or vX.Y.Z-pre, where pre starts with a lowercase letter and holds
+# lowercase letters, digits and dots, the same tags vtium-arch's
+# bump-release takes. It passes over a release whose tag has any other
+# form, and prints a ::warning:: line about it on stderr, which the watcher
+# shows as a warning on its run. An answer from the API that is not a JSON
+# list of releases fails the run, and so does a SHA256SUMS that cannot be
+# read. A failed run changes no file.
+#
+# The new changelog entry is signed with DEBFULLNAME and DEBEMAIL when they
+# are set, and with the watcher's identity otherwise, and dated now.
+#
+# Environment:
+#   GH_TOKEN             a GitHub token for the API request, when set; the
+#                        API answers fewer requests without one.
+#   VTIUM_RELEASES_JSON  a file that stands in for the API's answer, for
+#                        test-bump-release.
+#   VTIUM_SHA256SUMS     a folder that stands in for the releases' pages,
+#                        for test-bump-release: TAG.SHA256SUMS in it stands
+#                        in for that release's SHA256SUMS.
+#   VTIUM_BUMP_DATE      the date of the new changelog entry, in the form
+#                        date -R prints, for test-bump-release.
+#
+# Needs bash, curl, jq, sed and dpkg.
+set -euo pipefail
+
+# Whether a pre-release, such as v0.1.0-alpha.6, moves the packaging.
+# yes: every new release moves it. no: only a release that GitHub does not
+# mark as a pre-release moves it.
+include_prereleases=yes
+
+repo=vtium/vtium
+
+die() {
+	printf 'bump-release: %s\n' "$*" >&2
+	exit 1
+}
+
+# upstream_of TAG prints TAG's Debian upstream version, or fails when TAG
+# has another form.
+upstream_of() {
+	[[ $1 =~ ^v([0-9]+(\.[0-9]+)*)(-([a-z][a-z0-9.]*))?$ ]] || return 1
+	if [ -n "${BASH_REMATCH[4]}" ]; then
+		printf '%s~%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[4]}"
+	else
+		printf '%s\n' "${BASH_REMATCH[1]}"
+	fi
+}
+
+# newer A B: whether Debian version A sorts after B.
+newer() { dpkg --compare-versions "$1" gt "$2"; }
+
+case ${1-} in
+version)
+	[ $# = 2 ] || die "usage: bump-release version TAG"
+	upstream_of "$2" || die "the tag '$2' has neither the form vX.Y.Z nor vX.Y.Z-pre with a lowercase pre"
+	exit 0
+	;;
+'') [ $# = 0 ] || die "usage: bump-release, or bump-release version TAG" ;;
+*) die "usage: bump-release, or bump-release version TAG" ;;
+esac
+
+auth=()
+[ -z "${GH_TOKEN-}" ] || auth=(-H "Authorization: Bearer $GH_TOKEN")
+
+top=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
+cd "$top"
+
+# The three release files sources.tsv pins, in this order.
+release_files() {
+	printf '%s\n' "vtium-$1.tar.gz" "vtium-$1-vendor.tar.zst" "vtium-$1-dependencies.tsv"
+}
+
+# The release the packaging builds: the tag in the address of each row
+# that downloads from vtium's releases. There must be three such rows, all
+# from one release, and they must name that release's three files.
+current=
+names=()
+while IFS=$'\t' read -r name _ url; do
+	[[ $url =~ ^https://github\.com/$repo/releases/download/([^/]+)/(.+)$ ]] || continue
+	t=${BASH_REMATCH[1]}
+	[ "${BASH_REMATCH[2]}" = "$name" ] || die "sources.tsv downloads $name from $url, a file of another name"
+	[ -z "$current" ] && current=$t
+	[ "$t" = "$current" ] ||
+		die "sources.tsv takes $name from the release $t and other files from $current; the release files must come from one release"
+	names+=("$name")
+done < <(grep -v '^[[:space:]]*\(#\|$\)' sources.tsv)
+[ -n "$current" ] || die "sources.tsv takes no file from $repo's releases"
+version=${current#v}
+upstream=$(upstream_of "$current") || die "sources.tsv builds the tag $current, which has neither the form vX.Y.Z nor vX.Y.Z-pre with a lowercase pre"
+[ "$(printf '%s\n' "${names[@]}")" = "$(release_files "$version")" ] ||
+	die "sources.tsv takes ${names[*]} from the release $current; it must take $(release_files "$version" | tr '\n' ' ')in that order"
+head=$(sed -n '1s/^vtium (\([^)]*\)) \([^;]*\);.*/\1 \2/p' debian/changelog)
+[ -n "$head" ] || die "debian/changelog does not start with an entry for vtium"
+read -r head_version distribution <<<"$head"
+[ "${head_version%-*}" = "$upstream" ] ||
+	die "debian/changelog's newest entry is $head_version, and sources.tsv builds $current, so it must be $upstream-N"
+
+# vtium's releases, as GitHub's API lists them.
+if [ -n "${VTIUM_RELEASES_JSON-}" ]; then
+	releases=$(cat -- "$VTIUM_RELEASES_JSON")
+else
+	releases=$(curl -fsSL "${auth[@]}" -H 'Accept: application/vnd.github+json' \
+		"https://api.github.com/repos/$repo/releases?per_page=100") ||
+		die "GitHub's API did not list the releases of $repo"
+fi
+
+# Each release that is not a draft, as one line of tag, pre-release flag and
+# page. jq fails on an answer that is not a JSON list of releases, such as an
+# error page, and bump-release fails with it, rather than read the answer as
+# no newer release.
+[ -n "${releases//[[:space:]]/}" ] || die "GitHub's API gave an empty answer, which is not a list of releases"
+listed=$(jq -r 'if type == "array" then .[] | select(.draft | not) | [.tag_name, (.prerelease | tostring), .html_url] | @tsv else error("not a list of releases") end' <<<"$releases" 2>&1) ||
+	die "GitHub's API answered with something other than a list of releases: ${listed:0:200}"
+
+# The newest release that qualifies: no draft, and no pre-release unless
+# include_prereleases says so.
+best='' best_upstream='' best_pre='' best_url=''
+while IFS=$'\t' read -r tag pre url; do
+	[ -n "$tag" ] || continue
+	if [ "$pre" = true ] && [ "$include_prereleases" != yes ]; then
+		continue
+	fi
+	if ! v=$(upstream_of "$tag"); then
+		printf '::warning::bump-release passes over the release %s, whose tag has neither the form vX.Y.Z nor vX.Y.Z-pre with a lowercase pre\n' "$tag" >&2
+		continue
+	fi
+	if [ -z "$best" ] || newer "$v" "$best_upstream"; then
+		best=$tag best_upstream=$v best_pre=$pre best_url=$url
+	fi
+done <<<"$listed"
+
+[ -n "$best" ] || exit 0
+newer "$best_upstream" "$upstream" || exit 0
+
+# The README's table of packages names the tag in the row of vtium, and
+# bump-release rewrites it there. It checks for the row before it changes
+# anything, so that it never leaves the packaging moved and the README not.
+# shellcheck disable=SC2016 # the backquotes are Markdown's, not the shell's
+row='^| `vtium` |.*the tag `[^`]*`'
+grep -q "$row" README.md ||
+	die "README.md has no row for vtium that names 'the tag \`...\`', so bump-release cannot rewrite the tag there"
+
+# The new release's SHA256SUMS, and the SHA-256 of each of its three files.
+new_version=${best#v}
+if [ -n "${VTIUM_SHA256SUMS-}" ]; then
+	sums=$(cat -- "$VTIUM_SHA256SUMS/$best.SHA256SUMS" 2>/dev/null) ||
+		die "the release $best has no SHA256SUMS that bump-release can read"
+else
+	sums=$(curl -fsSL "https://github.com/$repo/releases/download/$best/SHA256SUMS") ||
+		die "the release $best has no SHA256SUMS that bump-release can read"
+fi
+declare -A sha=()
+for name in $(release_files "$new_version"); do
+	s=$(awk -v n="$name" '{ f = $2; sub(/^\*/, "", f) } f == n { print $1 }' <<<"$sums")
+	[[ $s =~ ^[0-9a-f]{64}$ ]] ||
+		die "the SHA256SUMS of the release $best lists no SHA-256 for $name, which the packaging builds from"
+	sha[$name]=$s
+done
+
+# Every check has passed; from here on bump-release writes.
+new_rows=$(for name in $(release_files "$new_version"); do
+	printf '%s\t%s\t%s\n' "$name" "${sha[$name]}" "https://github.com/$repo/releases/download/$best/$name"
+done)
+old=$(release_files "$version")
+awk -F'\t' -v old="$old" -v rows="$new_rows" '
+	BEGIN { n = split(old, o, "\n"); for (i = 1; i <= n; i++) drop[o[i]] = 1 }
+	$1 in drop { if (!done) { print rows; done = 1 }; next }
+	{ print }' sources.tsv >sources.tsv.new
+mv sources.tsv.new sources.tsv
+
+new_debian=$best_upstream-1
+signer="${DEBFULLNAME:-vtium-debian watcher} <${DEBEMAIL:-41898282+github-actions[bot]@users.noreply.github.com}>"
+when=${VTIUM_BUMP_DATE:-$(LC_ALL=C date -R)}
+{
+	printf 'vtium (%s) %s; urgency=medium\n\n' "$new_debian" "$distribution"
+	printf '  * Build vtium %s, in place of %s.\n\n' "$best" "$current"
+	printf ' -- %s  %s\n\n' "$signer" "$when"
+	cat debian/changelog
+} >debian/changelog.new
+mv debian/changelog.new debian/changelog
+
+sed -i "/^| \`vtium\` |/s/the tag \`[^\`]*\`/the tag \`$best\`/" README.md
+
+printf 'current=%s\n' "$current"
+printf 'tag=%s\n' "$best"
+printf 'version=%s\n' "$new_debian"
+printf 'prerelease=%s\n' "$best_pre"
+printf 'url=%s\n' "$best_url"

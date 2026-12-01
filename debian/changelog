@@ -1,0 +1,5 @@
+vtium (0.1.0~alpha.13-1) trixie; urgency=medium
+
+  * First Debian packaging of vtium, built from the release v0.1.0-alpha.13.
+
+ -- Aaron Bockelie <aaronsb@gmail.com>  Mon, 30 Nov 2026 20:45:00 -0600
