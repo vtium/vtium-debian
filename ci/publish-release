@@ -1,0 +1,96 @@
+#!/bin/bash
+# Attaches the packages that build.yml built on main to a release of this
+# repository named for the vtium release they build from. The job publish
+# in .github/workflows/build.yml runs it after the gate passes.
+#
+#   ci/publish-release DEBS
+#
+# DEBS is the folder ci/build-deb copied the packages into. The release's
+# tag is vtium's, such as v0.1.0-alpha.13, which the rows of sources.tsv
+# name, and it marks the commit of main the packages were built from. The
+# release is a pre-release when vtium's is. It carries
+# vtium_VERSION_amd64.deb, vtium-terminfo_VERSION_all.deb and SHA256SUMS,
+# which lists the SHA-256 of every .deb the release holds, where VERSION is
+# the Debian version that debian/changelog names, such as 0.1.0~alpha.13-1.
+#
+# When the release already holds the packages of that version,
+# publish-release changes nothing, so a later push to main, such as a change
+# to the README, never replaces a package that was published. A new Debian
+# revision for the same vtium release, such as 0.1.0~alpha.13-2, adds its
+# packages to the release and rewrites SHA256SUMS to list them too. A new
+# release is made as a draft, given its files, then published, so a
+# published release always holds its whole set.
+#
+# An apt repository, signed with a key of its own, comes later; until then
+# the release pages are where the packages are published.
+#
+# Needs gh, with GH_TOKEN allowed to write this repository's releases, and
+# GITHUB_REPOSITORY and GITHUB_SHA, which GitHub Actions sets.
+set -euo pipefail
+
+die() {
+	printf 'publish-release: %s\n' "$*" >&2
+	exit 1
+}
+[ $# = 1 ] || die "usage: ci/publish-release DEBS"
+debs=$(cd "$1" && pwd)
+: "${GITHUB_REPOSITORY:?}" "${GITHUB_SHA:?}"
+top=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
+cd "$top"
+
+tag=$(sed -n 's|^vtium-[^\t]*\.tar\.gz\t[^\t]*\thttps://github.com/vtium/vtium/releases/download/\([^/]*\)/.*|\1|p' sources.tsv)
+[ -n "$tag" ] || die "sources.tsv names no vtium release"
+version=$(sed -n '1s/^vtium (\([^)]*\)).*/\1/p' debian/changelog)
+[ -n "$version" ] || die "debian/changelog names no version"
+files=("vtium_${version}_amd64.deb" "vtium-terminfo_${version}_all.deb")
+for f in "${files[@]}"; do
+	[ -f "$debs/$f" ] || die "$debs holds no $f, which debian/changelog's version $version names"
+done
+
+prerelease=$(gh release view "$tag" -R vtium/vtium --json isPrerelease --jq .isPrerelease) ||
+	die "vtium has no release $tag"
+
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+for f in "${files[@]}"; do cp "$debs/$f" "$work/$f"; done
+
+notes="Debian packages of vtium [$tag](https://github.com/vtium/vtium/releases/tag/$tag), for Debian 13 (trixie) and later on amd64, built from vtium's release files by this repository's build workflow at ${GITHUB_SHA:0:12}.
+
+Download both packages and SHA256SUMS, then:
+
+\`\`\`sh
+sha256sum --check --ignore-missing SHA256SUMS
+sudo apt install ./vtium-terminfo_${version}_all.deb ./vtium_${version}_amd64.deb
+\`\`\`
+
+The README says what the install does to your VTs: https://github.com/$GITHUB_REPOSITORY#what-the-package-does-to-your-vts"
+
+if assets=$(gh release view "$tag" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' 2>/dev/null); then
+	if grep -qxF "${files[0]}" <<<"$assets"; then
+		echo "publish-release: the release $tag already holds the packages of $version; nothing to do"
+		exit 0
+	fi
+	# The release holds an earlier revision's packages: list them with the
+	# new ones in SHA256SUMS.
+	if grep -qxF SHA256SUMS <<<"$assets"; then
+		gh release download "$tag" -R "$GITHUB_REPOSITORY" -p SHA256SUMS -D "$work/old"
+		grep -vF -e "  ${files[0]}" -e "  ${files[1]}" "$work/old/SHA256SUMS" >"$work/SHA256SUMS" || true
+	fi
+	(cd "$work" && sha256sum "${files[@]}") >>"$work/SHA256SUMS"
+	gh release upload "$tag" -R "$GITHUB_REPOSITORY" --clobber "$work/${files[0]}" "$work/${files[1]}" "$work/SHA256SUMS"
+	# A draft that an earlier run made and could not publish is published
+	# now that it holds the packages.
+	if [ "$(gh release view "$tag" -R "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true ]; then
+		gh release edit "$tag" -R "$GITHUB_REPOSITORY" --draft=false
+	fi
+	echo "publish-release: added the packages of $version to the release $tag"
+else
+	(cd "$work" && sha256sum "${files[@]}") >"$work/SHA256SUMS"
+	flags=(--draft --target "$GITHUB_SHA" --title "vtium $tag" --notes "$notes")
+	[ "$prerelease" != true ] || flags+=(--prerelease)
+	gh release create "$tag" -R "$GITHUB_REPOSITORY" "${flags[@]}" \
+		"$work/${files[0]}" "$work/${files[1]}" "$work/SHA256SUMS"
+	gh release edit "$tag" -R "$GITHUB_REPOSITORY" --draft=false
+	echo "publish-release: published the release $tag with the packages of $version"
+fi
+cat "$work/SHA256SUMS"
