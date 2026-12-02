@@ -209,6 +209,30 @@ EOF
 	_vtium_boot_note
 }
 
+# The resources the new version ships and the one before did not, such as
+# a new shader, added to /etc/vtium/batch.conf by vtium-config
+# activate-shipped, with what it said, indented and wrapped to fit 78
+# columns, under a heading; or nothing. The command writes nothing when no
+# batch.conf exists, since vtium then uses every resource it ships, and
+# prints nothing when nothing is new. It keeps the earlier file as
+# batch.conf.bak, and a resource root deactivated stays inactive (vtium's
+# ADR-1205 D4). A vtium-config without the command, from a release before
+# it, changes nothing, and neither does one that fails: the configuration
+# goes on. The same steps as vtium-arch's vtium.install.
+_vtium_activate_shipped() {
+	local said status=0
+	vtium-config --help activate-shipped >/dev/null 2>&1 || return 0
+	said=$(vtium-config activate-shipped 2>&1) || status=$?
+	[ -n "$said" ] || return 0
+	if [ "$status" = 0 ]; then
+		printf '%s\n' "==> vtium activated the resources this version newly ships:"
+	else
+		printf '%s\n' "==> vtium could not activate the resources this version newly ships:"
+	fi
+	printf '%s\n' "$said" | fold -s -w 72 | sed -e 's/ *$//' -e 's/^/      /'
+	return 0
+}
+
 #DEBHELPER#
 
 case "$1" in
@@ -219,6 +243,12 @@ configure)
 		_vtium_install || true
 	else
 		_vtium_upgrade || true
+	fi
+	# an earlier version was configured, so batch.conf may predate what
+	# this version ships; dpkg keeps /etc/vtium through a removal, so this
+	# holds for an install after a removal too
+	if [ -n "$2" ]; then
+		_vtium_activate_shipped || true
 	fi
 	;;
 abort-upgrade | abort-remove | abort-deconfigure) ;;
