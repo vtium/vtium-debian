@@ -1,0 +1,3 @@
+# The package is built for vtium's own releases on GitHub, not uploaded to
+# Debian, so no ITP bug exists for its first changelog entry to close.
+vtium-terminfo: initial-upload-closes-no-bugs [usr/share/doc/vtium-terminfo/changelog.Debian.gz:1]

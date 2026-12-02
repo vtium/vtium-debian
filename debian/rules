@@ -1,0 +1,123 @@
+#!/usr/bin/make -f
+# Builds the packages vtium and vtium-terminfo from a tree that
+# prepare-source laid out: vtium's release source, its vendor archive
+# unpacked over it, and the pinned font and FontForge sources in
+# debian/sources. The build needs no network.
+#
+# vtium's Makefile builds and stages every file the packages ship, so which
+# file goes where lives in vtium's tree (vtium's ADR-1500 D1, D3), as in
+# vtium-arch's recipes. The build settings are those of vtium-arch's vtium
+# recipe (ADR-1500 D8):
+#
+#   - PREFIX=/usr, so the console starts its glyph helper at
+#     /usr/bin/vtium-config and its image helper at /usr/bin/vtium-image.
+#   - FEATURES: right-to-left text (bidi), pictures (images), seat mode
+#     through libseat and logind, the frame filters that draw a look's
+#     effects (filters), faster scrolling on the CPU (scroll-pan), the
+#     privilege split that runs most of vtium without root (split), and the
+#     GPU path (gpu).
+#   - HWACCEL=on: the console draws on the GPU path unless a line
+#     no-hwaccel in /etc/vtium/vtium.conf turns it off.
+#   - DISPLAY_BUFFERS=3: the console keeps three buffers for each display.
+#   - CARGO_BUILD_FLAGS=--frozen: cargo reads every crate from vendor/,
+#     which the vendor archive's .cargo/config.toml names, and never the
+#     network.
+#   - No FRITS, so make install stages the font sets and layers that
+#     vtium's Makefile names for a console package into /etc/vtium/fonts,
+#     where dpkg keeps them as conffiles.
+#
+# XDG_CACHE_HOME points vtium's font tools at debian/cache, which
+# debian/cache-pinned fills from debian/sources, so they download nothing.
+#
+# RUSTFLAGS maps the build tree's path, which the binaries keep in their
+# panic messages, to /usr/src/vtium-VERSION, so the packages name no
+# path of the machine that built them.
+
+include /usr/share/dpkg/pkg-info.mk
+
+FEATURES := images logind gpu bidi libseat filters scroll-pan split
+HWACCEL := on
+
+export CARGO_HOME := $(CURDIR)/debian/cargo-home
+export CARGO_TARGET_DIR := $(CURDIR)/target
+export XDG_CACHE_HOME := $(CURDIR)/debian/cache
+# vtium's build records git describe as its revision. The tree is a
+# release's source, not a checkout, so git stops at the tree and the
+# revision reads "unknown" rather than the commit of a checkout around it.
+export GIT_CEILING_DIRECTORIES := $(CURDIR)/..
+export RUSTFLAGS := --remap-path-prefix=$(CURDIR)=/usr/src/vtium-$(DEB_VERSION_UPSTREAM)
+
+VTIUM_MAKE = $(MAKE) PREFIX=/usr FEATURES='$(FEATURES)' HWACCEL=$(HWACCEL) \
+	DISPLAY_BUFFERS=3 CARGO_BUILD_FLAGS=--frozen
+
+# FontForge 20251009, built from its source into debian/fontforge and run
+# only by make cullet-mono. Debian's build flags are left out of its build,
+# so it is built as the FontForge that tools/cullet-mono/pins.tsv was made
+# with; the faces it writes are checked against those pins in any case.
+FONTFORGE_VERSION := 20251009
+FONTFORGE_SRC := debian/build/fontforge-$(FONTFORGE_VERSION)
+FONTFORGE_BUILD := debian/build/fontforge
+FONTFORGE := $(CURDIR)/debian/fontforge
+
+%:
+	dh $@
+
+override_dh_auto_configure:
+	debian/check-copyright debian/sources/vtium-*-dependencies.tsv
+	debian/cache-pinned tools/fonts/pins.tsv fonts
+	debian/cache-pinned tools/cullet-mono/pins.tsv cullet-mono
+	mkdir -p debian/build
+	tar -xf debian/sources/fontforge-$(FONTFORGE_VERSION).tar.xz -C debian/build
+	env -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS \
+		cmake -S $(FONTFORGE_SRC) -B $(FONTFORGE_BUILD) -G Ninja \
+		-DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$(FONTFORGE) \
+		-DENABLE_DOCS=OFF -DENABLE_PYTHON_EXTENSION=OFF -DENABLE_LIBREADLINE=OFF
+
+# The Terminus and Unifont files, Cullet Mono's faces, each checked against
+# vtium's pins, then the console with the minspec profile, vtium-config,
+# vtium-clipboard and the image helper.
+override_dh_auto_build:
+	ninja -C $(FONTFORGE_BUILD)
+	ninja -C $(FONTFORGE_BUILD) install
+	$(VTIUM_MAKE) font-files
+	PATH=$(FONTFORGE)/bin:$$PATH $(VTIUM_MAKE) cullet-mono
+	$(VTIUM_MAKE) install-build
+
+# vtium's tests run in vtium's own gates on every change; the package build
+# runs the built console's own check of its build instead.
+override_dh_auto_test:
+	target/install/minspec/vtium --version
+
+# make install stages the console package, and make install-terminfo the
+# terminfo package, each with its license files in
+# /usr/share/licenses/PACKAGE, where vtium's COPYING, which they hold,
+# names the license texts beside it.
+override_dh_auto_install:
+	$(VTIUM_MAKE) install DESTDIR=$(CURDIR)/debian/vtium PKGNAME=vtium
+	$(MAKE) install-terminfo DESTDIR=$(CURDIR)/debian/vtium-terminfo \
+		PREFIX=/usr PKGNAME=vtium-terminfo
+	install -Dm644 -t debian/vtium/usr/share/doc/vtium \
+		debian/sources/vtium-*-dependencies.tsv
+
+override_dh_auto_clean:
+	rm -rf target debian/build debian/cache debian/cargo-home debian/fontforge
+
+# debhelper runs dh_installsysusers by itself only from compat 14 on. It
+# finds the sysusers files make install staged in usr/lib/sysusers.d, adds
+# the systemd-sysusers call for them to the postinst, and the dependency on
+# a systemd-sysusers to the package.
+execute_after_dh_installsystemd:
+	dh_installsysusers
+
+# The console is built with vtium's minspec profile and the helpers with
+# cargo's release profile, neither of which keeps debug information, so a
+# -dbgsym package would hold nothing (vtium-arch's recipes build with
+# !debug for the same reason).
+override_dh_strip:
+	dh_strip --no-automatic-dbgsym
+
+# dh_clean deletes every file named *.orig, and each crate in vendor/ keeps
+# a Cargo.toml.orig that the crate's .cargo-checksum.json lists, so cargo
+# refuses a crate that lost it.
+override_dh_clean:
+	dh_clean -XCargo.toml.orig

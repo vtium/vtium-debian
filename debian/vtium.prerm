@@ -1,0 +1,87 @@
+#!/bin/bash
+# What dpkg runs before vtium's files go (vtium's ADR-1500 D5, D7): the
+# removal gives the VTs back first, with vtium console disable --all, which
+# turns off whichever mode each VT has, while /usr/bin/vtium is still
+# installed, and names each vtium that still runs. It stops nothing, so a
+# vtium that runs keeps its VT until it stops or the machine restarts. An
+# upgrade changes no VT. The same steps as pre_remove in vtium-arch's
+# vtium.install.
+#
+# A refused give-back never fails the removal: vtium console refuses on a
+# host not booted with systemd, among others, and vtium.postrm then names
+# each link to vtium's units that is left.
+set -e
+
+# The units of vtium that run now, in direct mode (vtium@ttyN.service) or
+# in seat mode (vtium-seat@ttyN.service), one name a line, or nothing.
+_vtium_running() {
+	systemctl list-units 'vtium@*' 'vtium-seat@*' --state=running --plain --no-legend 2>/dev/null |
+		awk '$1 ~ /^vtium(-seat)?@tty[0-9]+\.service$/ { print $1 }'
+}
+
+# _vtium_console WORDS...: runs vtium console WORDS and prints what it said,
+# standard error included, indented and wrapped to fit 78 columns. Its
+# status is vtium console's, and only the callers read it.
+_vtium_console() {
+	local out status=0
+	out=$(vtium console "$@" 2>&1) || status=$?
+	[ -z "$out" ] || printf '%s\n' "$out" | fold -s -w 72 | sed -e 's/ *$//' -e 's/^/      /'
+	return "$status"
+}
+
+# The links to vtium's units, vtium@.service and vtium-seat@.service, under
+# /etc/systemd/system, one path a line, or nothing: the template link, each
+# VT's own link, and each VT's want at boot.
+_vtium_links() {
+	local l d=/etc/systemd/system
+	for l in "$d"/autovt@.service "$d"/autovt@tty*.service \
+		"$d"/getty.target.wants/vtium@tty*.service "$d"/getty.target.wants/vtium-seat@tty*.service; do
+		[ -L "$l" ] || continue
+		case $(readlink "$l") in
+		/usr/lib/systemd/system/vtium@.service | /usr/lib/systemd/system/vtium-seat@.service)
+			printf '%s\n' "$l" ;;
+		esac
+	done
+	return 0
+}
+
+_vtium_remove() {
+	local said status=0 running
+	said=$(_vtium_console disable --all) || status=$?
+	if [ "$status" = 0 ]; then
+		printf '%s\n' "==> vtium gave the VTs back. vtium console disable --all said:"
+		[ -z "$said" ] || printf '%s\n' "$said"
+	else
+		printf '%s\n' "==> vtium gave no VT back: vtium console disable --all stopped, and said:"
+		[ -z "$said" ] || printf '%s\n' "$said"
+		printf '%s\n' "    The package is removed all the same. The removal lists the links to"
+		printf '%s\n' "    vtium that are left when it ends."
+	fi
+	running=$(_vtium_running)
+	[ -n "$running" ] || return 0
+	printf '%s\n' "==> vtium is being removed while these run; each keeps running from memory"
+	printf '%s\n' "    until it stops:"
+	# shellcheck disable=SC2086 # one unit name a word
+	printf '      %s\n' $running
+	printf '%s\n' "    sudo systemctl stop vtium@ttyN.service stops one, which ends every"
+	printf '%s\n' "    session on that VT."
+	if [ -n "$(_vtium_links)" ]; then
+		printf '%s\n' "    A VT whose link still names one of vtium's units then has no console"
+		printf '%s\n' "    unit; the removal lists those links when it ends."
+	fi
+}
+
+case "$1" in
+remove)
+	_vtium_remove || true
+	;;
+upgrade | deconfigure | failed-upgrade) ;;
+*)
+	echo "prerm called with unknown argument '$1'" >&2
+	exit 1
+	;;
+esac
+
+#DEBHELPER#
+
+exit 0

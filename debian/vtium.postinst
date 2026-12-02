@@ -1,0 +1,261 @@
+#!/bin/bash
+# What dpkg runs when vtium is configured: on a first install and after each
+# upgrade (vtium's ADR-1500 D3, D5, D7). The same steps as the install script
+# of vtium-arch's console packages, vtium.install.
+#
+# debhelper's part of this script, which it puts in place of the marker
+# below the functions, runs systemd-sysusers for the sysusers files make
+# install stages, vtium-split.conf and vtium-image.conf, so the accounts
+# vtium, vtium-session and vtium-image exist before vtium console runs.
+#
+# A first install gives vtium the free VTs in direct mode: it runs vtium
+# console enable --direct --all, which gives vtium every VT that no other
+# program holds, and passes by and names each VT that a display manager, a
+# greeter, a graphical session or kmscon holds. vtium console makes systemd
+# start vtium at boot on each VT it claims, through vtium@.service. Seat
+# mode, through vtium-seat@.service, is the user's choice, and the install
+# never turns it on. An upgrade changes no VT, so a user who gave the VTs
+# back keeps them back. Nothing here starts, stops or restarts a unit: a
+# restart hangs up every session on that VT, so the claim and a new build
+# take effect at each VT's next start.
+#
+# The removal (vtium.prerm) gives the VTs back. dpkg keeps a removed
+# package's configuration files, so installing vtium again calls this script
+# with the version that was removed, as an upgrade would; vtium.postrm
+# leaves a mark for that case, and an install after a removal claims the
+# free VTs as a first install does.
+#
+# A refused claim never fails the install. vtium console refuses while
+# kmscon holds the template link autovt@.service, while loginctl cannot say
+# which sessions run, and on a host not booted with systemd, such as a
+# chroot or a container. The script returns 0 whatever vtium console did,
+# and its message gives vtium console's own words and the command to run
+# once the reason is gone.
+set -e
+
+# The mark vtium.postrm leaves when it removes the package.
+removed_mark=/var/lib/vtium-debian/removed
+
+# vtium's install guide, whose sections the messages point to.
+_vtium_guide=https://github.com/vtium/vtium/blob/main/docs/install.md
+
+# _vtium_console WORDS...: runs vtium console WORDS and prints what it said,
+# standard error included, indented and wrapped to fit 78 columns. Its
+# status is vtium console's, and only the callers read it.
+_vtium_console() {
+	local out status=0
+	out=$(vtium console "$@" 2>&1) || status=$?
+	[ -z "$out" ] || printf '%s\n' "$out" | fold -s -w 72 | sed -e 's/ *$//' -e 's/^/      /'
+	return "$status"
+}
+
+# The units of vtium that run now, in direct mode (vtium@ttyN.service) or
+# in seat mode (vtium-seat@ttyN.service), one name a line, or nothing.
+_vtium_running() {
+	systemctl list-units 'vtium@*' 'vtium-seat@*' --state=running --plain --no-legend 2>/dev/null |
+		awk '$1 ~ /^vtium(-seat)?@tty[0-9]+\.service$/ { print $1 }'
+}
+
+# The VTs whose vtium still runs the build it started with, under a heading,
+# or nothing.
+_vtium_still_running() {
+	local running
+	running=$(_vtium_running)
+	[ -n "$running" ] || return 0
+	printf '%s\n' "    These still run the build they started with:"
+	# shellcheck disable=SC2086 # one unit name a word
+	printf '      %s\n' $running
+}
+
+# The links to vtium's units, vtium@.service and vtium-seat@.service, under
+# /etc/systemd/system, one path a line, or nothing: the template link, each
+# VT's own link, and each VT's want at boot.
+_vtium_links() {
+	local l d=/etc/systemd/system
+	for l in "$d"/autovt@.service "$d"/autovt@tty*.service \
+		"$d"/getty.target.wants/vtium@tty*.service "$d"/getty.target.wants/vtium-seat@tty*.service; do
+		[ -L "$l" ] || continue
+		case $(readlink "$l") in
+		/usr/lib/systemd/system/vtium@.service | /usr/lib/systemd/system/vtium-seat@.service)
+			printf '%s\n' "$l" ;;
+		esac
+	done
+	return 0
+}
+
+# A note on the VTs from 2 to 5 that vtium holds through the template link
+# /etc/systemd/system/autovt@.service alone, with no link of their own and
+# no unit that wants them at boot; or nothing. Nothing holds such a VT open
+# until someone switches to it, so a display manager that picks the first
+# free VT can put a desktop session there. The note names the command that
+# starts vtium at boot on those VTs, in the mode the template link names,
+# and changes nothing. vtium console status names the same VTs.
+_vtium_boot_note() {
+	local d=/etc/systemd/system n w mode list them vts=()
+	case $(readlink "$d/autovt@.service" 2>/dev/null) in
+	/usr/lib/systemd/system/vtium@.service) mode=--direct ;;
+	/usr/lib/systemd/system/vtium-seat@.service) mode=--seat ;;
+	*) return 0 ;;
+	esac
+	for n in 2 3 4 5; do
+		if [ -L "$d/autovt@tty$n.service" ] || [ -e "$d/autovt@tty$n.service" ]; then
+			continue
+		fi
+		for w in "$d"/*.wants/*@"tty$n".service; do
+			if [ -L "$w" ] || [ -e "$w" ]; then
+				continue 2
+			fi
+		done
+		vts+=("$n")
+	done
+	case ${#vts[@]} in
+	0) return 0 ;;
+	1) list="VT ${vts[0]}" ;;
+	2) list="VTs ${vts[0]} and ${vts[1]}" ;;
+	*) list="VTs $(printf '%s, ' "${vts[@]:0:${#vts[@]}-1}")and ${vts[-1]}" ;;
+	esac
+	them=them
+	[ "${#vts[@]}" -gt 1 ] || them=it
+	printf '%s\n' "vtium does not start at boot on $list. It holds $them through the template link autovt@.service alone, as an earlier install of vtium left $them, so nothing holds $them open until you switch to $them, and a display manager can put a desktop session there. The package changed no VT. To start vtium at boot on each VT it holds, run this; vtium console status shows what each VT runs:" |
+		fold -s -w 74 | sed -e 's/ *$//' -e '1s/^/==> /' -e '2,$s/^/    /'
+	printf '%s\n' "      sudo vtium console enable $mode --all"
+}
+
+# The claim of the free VTs, and what it did or why it did nothing.
+_vtium_claim() {
+	local said status=0
+	said=$(_vtium_console enable --direct --all) || status=$?
+	if [ "$status" = 0 ]; then
+		printf '%s\n' "==> vtium now holds every free VT in direct mode. vtium console enable"
+		printf '%s\n' "    --direct --all said:"
+		[ -z "$said" ] || printf '%s\n' "$said"
+		cat <<'EOF'
+    Nothing was started now. systemd starts vtium at boot on each VT that
+    vtium holds, so the change takes effect at the next boot. To start it
+    on one VT before then, VT 3 here, run this from another VT or over ssh;
+    it ends every session on that VT:
+      sudo systemctl start vtium@tty3.service
+    vtium console status lists what each VT runs. To take every VT back, or
+    to give vtium one VT, VT 3 here, once the others are back:
+      sudo vtium console disable --all
+      sudo vtium console enable --direct 3
+EOF
+	else
+		printf '%s\n' "==> vtium claimed no VT: vtium console enable --direct --all stopped, and"
+		printf '%s\n' "    said:"
+		[ -z "$said" ] || printf '%s\n' "$said"
+		cat <<'EOF'
+    The package is installed all the same. Once the reason is gone, run this
+    to give vtium every free VT:
+      sudo vtium console enable --direct --all
+EOF
+	fi
+	cat <<EOF
+    vtium can also run in seat mode, which is your choice. To see which mode
+    fits this machine, run vtium console enable with no mode; it changes
+    nothing. To share VTs with kmscon, or to move from kmscon to vtium, read:
+      $_vtium_guide#sharing-vts-with-kmscon
+EOF
+}
+
+# A first install, or an install after a removal, claims the free VTs. When
+# vtium already holds VTs through links that an earlier install left, or
+# that were made by hand, those VTs stay vtium's and the install claims no
+# more, so a choice made earlier stands.
+_vtium_install() {
+	local links
+	links=$(_vtium_links)
+	if [ -n "$links" ]; then
+		cat <<'EOF'
+==> vtium already holds VTs on this machine, through these links, which an
+    earlier install of vtium left. They name vtium's units, which this
+    package installs, so those VTs stay vtium's, and this install gives
+    vtium no other VT:
+EOF
+		# shellcheck disable=SC2086 # one path a word
+		printf '      %s\n' $links
+		cat <<'EOF'
+    vtium console status lists them. sudo vtium console disable --all gives
+    them back, and sudo vtium console enable --direct --all gives vtium every
+    free VT.
+EOF
+		_vtium_boot_note
+	else
+		_vtium_claim
+	fi
+	if [ -n "$(_vtium_running)" ]; then
+		cat <<'EOF'
+==> No running vtium was restarted: a restart ends every session on its VT.
+    Each VT runs this build from its next start, at a reboot or when you
+    restart it on purpose, from another VT or over ssh, after logging out
+    there, for VT 3:
+      sudo systemctl restart vtium@tty3.service
+EOF
+		_vtium_still_running
+	fi
+}
+
+# An upgrade changes no VT. It names each vtium that still runs the old
+# build, and the VTs that vtium holds but does not start at boot on.
+_vtium_upgrade() {
+	cat <<'EOF'
+==> vtium was upgraded, and no running vtium was restarted: a restart ends
+    every session on its VT. Each VT runs the new build from its next start,
+    at a reboot or when you restart it on purpose, from another VT or over
+    ssh, after logging out there, for VT 3:
+      sudo systemctl restart vtium@tty3.service
+EOF
+	_vtium_still_running
+	_vtium_boot_note
+}
+
+# The resources the new version ships and the one before did not, such as
+# a new shader, added to /etc/vtium/batch.conf by vtium-config
+# activate-shipped, with what it said, indented and wrapped to fit 78
+# columns, under a heading; or nothing. The command writes nothing when no
+# batch.conf exists, since vtium then uses every resource it ships, and
+# prints nothing when nothing is new. It keeps the earlier file as
+# batch.conf.bak, and a resource root deactivated stays inactive (vtium's
+# ADR-1205 D4). A vtium-config without the command, from a release before
+# it, changes nothing, and neither does one that fails: the configuration
+# goes on. The same steps as vtium-arch's vtium.install.
+_vtium_activate_shipped() {
+	local said status=0
+	vtium-config --help activate-shipped >/dev/null 2>&1 || return 0
+	said=$(vtium-config activate-shipped 2>&1) || status=$?
+	[ -n "$said" ] || return 0
+	if [ "$status" = 0 ]; then
+		printf '%s\n' "==> vtium activated the resources this version newly ships:"
+	else
+		printf '%s\n' "==> vtium could not activate the resources this version newly ships:"
+	fi
+	printf '%s\n' "$said" | fold -s -w 72 | sed -e 's/ *$//' -e 's/^/      /'
+	return 0
+}
+
+#DEBHELPER#
+
+case "$1" in
+configure)
+	if [ -z "$2" ] || [ -e "$removed_mark" ]; then
+		rm -f "$removed_mark"
+		rmdir --ignore-fail-on-non-empty "${removed_mark%/*}" 2>/dev/null || true
+		_vtium_install || true
+	else
+		_vtium_upgrade || true
+	fi
+	# an earlier version was configured, so batch.conf may predate what
+	# this version ships; dpkg keeps /etc/vtium through a removal, so this
+	# holds for an install after a removal too
+	if [ -n "$2" ]; then
+		_vtium_activate_shipped || true
+	fi
+	;;
+abort-upgrade | abort-remove | abort-deconfigure) ;;
+*)
+	echo "postinst called with unknown argument '$1'" >&2
+	exit 1
+	;;
+esac
+
+exit 0

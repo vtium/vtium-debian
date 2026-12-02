@@ -1,0 +1,302 @@
+#!/bin/bash
+# Tests bump-release in a scratch clone of this repository, with stand-in
+# answers from GitHub, and changes nothing here and asks GitHub nothing.
+#
+#   ./test-bump-release
+#
+# Needs bash, git, jq and dpkg; dpkg-parsechangelog, from dpkg-dev, when it
+# is installed, also reads the changelog the bump writes.
+
+# Each case reads "CONDITION && ok || fail": ok only prints, so fail runs
+# exactly when CONDITION fails. The backquotes in single quotes are
+# Markdown's, not the shell's.
+# shellcheck disable=SC2015,SC2016
+set -euo pipefail
+
+here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com
+export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com
+unset GH_TOKEN DEBFULLNAME DEBEMAIL
+export VTIUM_BUMP_DATE='Tue, 01 Dec 2026 05:23:00 +0000'
+
+fails=0
+ok() { echo "ok   $1"; }
+fail() {
+	echo "FAIL $1: $2"
+	fails=$((fails + 1))
+}
+
+# The clone, with the working copy's bump-release, sources.tsv, README and
+# changelog committed in it, so a change to them is tested before it is
+# committed.
+git clone -q "$here" "$tmp/clone"
+cd "$tmp/clone"
+for f in bump-release sources.tsv README.md debian/changelog; do
+	mkdir -p "$(dirname "$f")"
+	cp "$here/$f" "$f"
+	git add "$f"
+done
+git commit -q --allow-empty -m "the bump-release under test"
+base=$(git rev-parse HEAD)
+start=$(sed -n 's|^vtium-[^\t]*\.tar\.gz\t[^\t]*\thttps://github.com/vtium/vtium/releases/download/\([^/]*\)/.*|\1|p' sources.tsv)
+[ -n "$start" ] || { echo "test-bump-release: sources.tsv names no release tarball" >&2; exit 1; }
+start_upstream=$(./bump-release version "$start")
+
+# api FILE RELEASE...: a stand-in API answer in FILE, one release for each
+# RELEASE, written as TAG or TAG:pre or TAG:draft.
+api() {
+	local file=$1 r tag kind pre draft sep=
+	shift
+	{
+		printf '['
+		for r in "$@"; do
+			tag=${r%%:*} kind=
+			[ "$tag" = "$r" ] || kind=${r#*:}
+			pre=false draft=false
+			[ "$kind" = pre ] && pre=true
+			[ "$kind" = draft ] && draft=true
+			printf '%s{"tag_name":"%s","prerelease":%s,"draft":%s,"html_url":"https://github.com/vtium/vtium/releases/tag/%s"}' \
+				"$sep" "$tag" "$pre" "$draft" "$tag"
+			sep=,
+		done
+		printf ']\n'
+	} >"$file"
+}
+
+# The stand-in SHA256SUMS of each release a case names: a SHA-256 made from
+# the file's name, so each file's value is known and distinct, as vtium's
+# release workflow lists them, with the zip and the .sha256 among them.
+mkdir "$tmp/sums"
+sha_of() { printf '%s' "$1" | sha256sum | cut -d' ' -f1; }
+sums() {
+	local tag=$1 v=${1#v} f
+	for f in "vtium-$v.tar.gz" "vtium-$v.zip" "vtium-$v-vendor.tar.zst" \
+		"vtium-$v-vendor.tar.zst.sha256" "vtium-$v-dependencies.tsv"; do
+		printf '%s  %s\n' "$(sha_of "$f")" "$f"
+	done >"$tmp/sums/$tag.SHA256SUMS"
+}
+for tag in v9.0.0-alpha.1 v9.0.0-alpha.9 v9.0.0-alpha.10 v9.0.0 v9.0.0-rc.1; do sums "$tag"; done
+export VTIUM_SHA256SUMS=$tmp/sums
+
+# run FILE: bump-release's output with FILE as the API's answer, in a clone
+# reset to where it started.
+run() {
+	git reset -q --hard "$base"
+	git clean -qfdx
+	VTIUM_RELEASES_JSON=$1 ./bump-release
+}
+# unchanged CASE OUT: the run printed nothing and changed nothing.
+unchanged() {
+	if [ -n "$2" ]; then
+		fail "$1" "it printed: $2"
+	elif [ -n "$(git status --porcelain)" ]; then
+		fail "$1" "it changed: $(git status --porcelain | tr '\n' ' ')"
+	else
+		ok "$1"
+	fi
+}
+# refused CASE MESSAGE: the last run, whose stderr is in $err, failed with
+# MESSAGE and changed nothing.
+refused() {
+	if [ "$status" = 0 ]; then
+		fail "$1" "it passed and printed: $err"
+	elif ! grep -qF -- "$2" <<<"$err"; then
+		fail "$1" "got: $err"
+	elif [ -n "$(git status --porcelain)" ]; then
+		fail "$1" "it changed: $(git status --porcelain | tr '\n' ' ')"
+	else
+		ok "$1"
+	fi
+}
+try() {
+	status=0
+	err=$("$@" 2>&1) || status=$?
+}
+
+# The Debian upstream version of a tag.
+for pair in v0.1.0-alpha.6=0.1.0~alpha.6 v0.1.0=0.1.0 v0.2.0-beta.1=0.2.0~beta.1 v1.2.3-rc.10=1.2.3~rc.10; do
+	tag=${pair%%=*} want=${pair#*=}
+	got=$(./bump-release version "$tag" 2>&1) || true
+	[ "$got" = "$want" ] && ok "the version of $tag is $want" || fail "the version of $tag" "got '$got', wanted '$want'"
+done
+for tag in 0.1.0 v0.1.0-1 v0.1.0-rc-1 v0.1.0+build v0.1.0-alpha/6 vX v0.1.0-RC.1 v0.1.0-Alpha.6 v0.1.0-alpha.B; do
+	if ./bump-release version "$tag" >/dev/null 2>&1; then
+		fail "the tag $tag is refused" "it was given a version"
+	else
+		ok "the tag $tag is refused"
+	fi
+done
+dpkg --compare-versions 0.1.0~alpha.10 gt 0.1.0~alpha.9 && dpkg --compare-versions 0.1.0 gt 0.1.0~rc.1 &&
+	ok "dpkg sorts alpha.10 after alpha.9, and a release after its pre-releases" || fail "dpkg's order" "it sorts otherwise"
+
+# The same release as the packaging builds, and an older one: nothing to do.
+api "$tmp/same.json" "$start:pre" v0.1.0-alpha.1:pre
+unchanged "the release the packaging builds changes nothing" "$(run "$tmp/same.json")"
+api "$tmp/older.json" v0.1.0-alpha.1:pre v0.0.9
+unchanged "an older release changes nothing" "$(run "$tmp/older.json")"
+api "$tmp/empty.json"
+unchanged "no release at all changes nothing" "$(run "$tmp/empty.json")"
+
+# A draft is passed over, however new.
+api "$tmp/draft.json" v9.0.0:draft "$start:pre"
+unchanged "a draft release changes nothing" "$(run "$tmp/draft.json")"
+
+# A newer pre-release moves the packaging. A version no real release
+# reaches, so it stays newer than whatever the packaging builds after each
+# real bump.
+new=v9.0.0-alpha.1 new_v=9.0.0-alpha.1 new_debian=9.0.0~alpha.1-1
+api "$tmp/newer.json" "$new:pre" "$start:pre" v0.1.0-alpha.1:pre
+out=$(run "$tmp/newer.json")
+want="current=$start
+tag=$new
+version=$new_debian
+prerelease=true
+url=https://github.com/vtium/vtium/releases/tag/$new"
+[ "$out" = "$want" ] && ok "a newer pre-release prints the move" || fail "a newer pre-release prints the move" "got: $out"
+for f in "vtium-$new_v.tar.gz" "vtium-$new_v-vendor.tar.zst" "vtium-$new_v-dependencies.tsv"; do
+	grep -qxF "$f	$(sha_of "$f")	https://github.com/vtium/vtium/releases/download/$new/$f" sources.tsv &&
+		ok "sources.tsv pins $f at its SHA256SUMS value" || fail "sources.tsv pins $f" "no such row"
+done
+! grep -q "/download/$start/" sources.tsv && ok "sources.tsv takes no file of $start" ||
+	fail "sources.tsv takes no file of $start" "it still names $start"
+[ "$(git diff --numstat -- sources.tsv | awk '{ print $1 " " $2 }')" = "3 3" ] &&
+	ok "the bump changes three rows of sources.tsv" || fail "the bump changes three rows of sources.tsv" "git diff --numstat reads $(git diff --numstat -- sources.tsv)"
+diff <(grep -v "^vtium-" sources.tsv) <(git show "$base:sources.tsv" | grep -v "^vtium-") >/dev/null &&
+	ok "the bump leaves sources.tsv's other rows and comments alone" || fail "the bump leaves sources.tsv's other rows alone" "they differ"
+want_entry="vtium ($new_debian) trixie; urgency=medium
+
+  * Build vtium $new, in place of $start.
+
+ -- vtium-debian watcher <41898282+github-actions[bot]@users.noreply.github.com>  $VTIUM_BUMP_DATE"
+[ "$(head -n 6 debian/changelog)" = "$want_entry" ] && [ -z "$(sed -n 6p debian/changelog)" ] && ok "debian/changelog starts with the entry for $new_debian" ||
+	fail "debian/changelog starts with the entry for $new_debian" "it reads: $(head -n 6 debian/changelog)"
+[ "$(tail -n +7 debian/changelog)" = "$(git show "$base:debian/changelog")" ] &&
+	ok "debian/changelog keeps every earlier entry" || fail "debian/changelog keeps every earlier entry" "they differ"
+if command -v dpkg-parsechangelog >/dev/null; then
+	[ "$(dpkg-parsechangelog -S Version)" = "$new_debian" ] && [ "$(dpkg-parsechangelog -S Distribution)" = trixie ] &&
+		ok "dpkg-parsechangelog reads $new_debian for trixie" || fail "dpkg-parsechangelog reads the new entry" "$(dpkg-parsechangelog 2>&1 | head -5)"
+fi
+grep '^| `vtium` |' README.md | grep -qF "the tag \`$new\`" &&
+	ok "the README's table names $new" || fail "the README's table names $new" "$(grep -F '| `vtium` |' README.md)"
+[ "$(git diff --numstat -- README.md | awk '{ print $1 " " $2 }')" = "1 1" ] &&
+	ok "the bump changes one line of the README" || fail "the bump changes one line of the README" "git diff --numstat reads $(git diff --numstat -- README.md)"
+changed=$(git status --porcelain | awk '{ print $2 }' | sort | tr '\n' ' ')
+[ "$changed" = "README.md debian/changelog sources.tsv " ] &&
+	ok "the bump changes sources.tsv, debian/changelog and the README alone" || fail "the bump changes three files alone" "it changed: $changed"
+
+# The signer of the entry follows DEBFULLNAME and DEBEMAIL.
+git reset -q --hard "$base"
+DEBFULLNAME='A Person' DEBEMAIL=person@example.com VTIUM_RELEASES_JSON=$tmp/newer.json ./bump-release >/dev/null
+sed -n 5p debian/changelog | grep -qxF " -- A Person <person@example.com>  $VTIUM_BUMP_DATE" &&
+	ok "DEBFULLNAME and DEBEMAIL sign the entry" || fail "DEBFULLNAME and DEBEMAIL sign the entry" "$(sed -n 5p debian/changelog)"
+
+# Run again on the bumped tree: nothing more to do.
+git reset -q --hard "$base"
+VTIUM_RELEASES_JSON=$tmp/newer.json ./bump-release >/dev/null
+git add -A
+git commit -q -m "the bump"
+out=$(VTIUM_RELEASES_JSON=$tmp/newer.json ./bump-release)
+[ -z "$out" ] && [ -z "$(git status --porcelain)" ] && ok "a second run changes nothing" || fail "a second run changes nothing" "it printed '$out'"
+# The next bump from the bumped tree reads the rows the first one wrote.
+api "$tmp/next.json" v9.0.0-alpha.9:pre "$new:pre"
+out=$(VTIUM_RELEASES_JSON=$tmp/next.json ./bump-release)
+grep -qx "current=$new" <<<"$out" && grep -qx 'tag=v9.0.0-alpha.9' <<<"$out" &&
+	ok "a bump from a bumped tree moves on from $new" || fail "a bump from a bumped tree" "got: $out"
+
+# The newest release wins by dpkg's order, not by its place in the list:
+# 0.1.0 sorts after 0.1.0~rc.1, and alpha.10 after alpha.9.
+api "$tmp/final.json" v9.0.0-rc.1:pre v9.0.0 v9.0.0-alpha.9:pre
+out=$(run "$tmp/final.json")
+grep -qx 'tag=v9.0.0' <<<"$out" && grep -qx 'prerelease=false' <<<"$out" && grep -qx 'version=9.0.0-1' <<<"$out" &&
+	ok "a release sorts after its own pre-releases" || fail "a release sorts after its own pre-releases" "got: $out"
+api "$tmp/ten.json" v9.0.0-alpha.9:pre v9.0.0-alpha.10:pre
+out=$(run "$tmp/ten.json")
+grep -qx 'tag=v9.0.0-alpha.10' <<<"$out" && ok "alpha.10 sorts after alpha.9" || fail "alpha.10 sorts after alpha.9" "got: $out"
+
+# A release whose tag has another form is passed over.
+api "$tmp/odd.json" release-2 "$start:pre"
+unchanged "a tag of another form is passed over" "$(run "$tmp/odd.json" 2>/dev/null)"
+
+# A newer release whose label is not lowercase is passed over, with a
+# warning the watcher shows on its run.
+api "$tmp/upper.json" v9.0.0-RC.1:pre "$start:pre"
+err=$(run "$tmp/upper.json" 2>&1 >/dev/null)
+unchanged "a newer tag with an uppercase label changes nothing" "$(run "$tmp/upper.json" 2>/dev/null)"
+grep -qF '::warning::bump-release passes over the release v9.0.0-RC.1' <<<"$err" &&
+	ok "a tag with an uppercase label is named in a warning" || fail "a tag with an uppercase label is named in a warning" "stderr: $err"
+
+# An answer from the API that is not a list of releases fails the run and
+# changes nothing, rather than read as no newer release.
+printf '<html>API rate limit exceeded</html>\n' >"$tmp/html.json"
+printf '{"message":"API rate limit exceeded"}\n' >"$tmp/object.json"
+: >"$tmp/blank.json"
+for answer in html object blank; do
+	try run "$tmp/$answer.json"
+	if [ "$status" != 0 ] && grep -qE "GitHub's API (answered with something other than a list|gave an empty answer)" <<<"$err" &&
+		[ -z "$(git status --porcelain)" ]; then
+		ok "an API answer that is not a list ($answer) fails and changes nothing"
+	else
+		fail "an API answer that is not a list ($answer) fails" "status $status: $err"
+	fi
+done
+
+# A newer release whose SHA256SUMS is missing, or lacks a file the
+# packaging builds from, fails the run and changes nothing.
+api "$tmp/nosums.json" v9.1.0:pre
+try run "$tmp/nosums.json"
+refused "a release with no SHA256SUMS fails the bump" "the release v9.1.0 has no SHA256SUMS that bump-release can read"
+sums v9.2.0
+grep -v -- '-vendor\.tar\.zst$' "$tmp/sums/v9.2.0.SHA256SUMS" >"$tmp/sums/v9.2.0.SHA256SUMS.new"
+mv "$tmp/sums/v9.2.0.SHA256SUMS.new" "$tmp/sums/v9.2.0.SHA256SUMS"
+api "$tmp/novendor.json" v9.2.0:pre
+try run "$tmp/novendor.json"
+refused "a SHA256SUMS without the vendor archive fails the bump" "lists no SHA-256 for vtium-9.2.0-vendor.tar.zst"
+printf 'not-a-sum  vtium-9.3.0.tar.gz\n' >"$tmp/sums/v9.3.0.SHA256SUMS"
+api "$tmp/badsum.json" v9.3.0:pre
+try run "$tmp/badsum.json"
+refused "a SHA256SUMS whose line is not a SHA-256 fails the bump" "lists no SHA-256 for vtium-9.3.0.tar.gz"
+
+# With the setting turned to no, only a release that is not a pre-release
+# moves the packaging.
+git reset -q --hard "$base"
+sed -i 's/^include_prereleases=yes$/include_prereleases=no/' bump-release
+grep -qx 'include_prereleases=no' bump-release || fail "the setting include_prereleases" "bump-release has no line include_prereleases=yes"
+git commit -q -am "releases only"
+out=$(VTIUM_RELEASES_JSON=$tmp/newer.json ./bump-release)
+[ -z "$out" ] && [ -z "$(git status --porcelain)" ] && ok "with include_prereleases=no, a pre-release changes nothing" ||
+	fail "with include_prereleases=no, a pre-release changes nothing" "it printed '$out'"
+out=$(VTIUM_RELEASES_JSON=$tmp/final.json ./bump-release)
+grep -qx 'tag=v9.0.0' <<<"$out" && ok "with include_prereleases=no, a release moves the packaging" ||
+	fail "with include_prereleases=no, a release moves the packaging" "got: $out"
+
+# Rows that take files from different releases are refused, and so are a
+# missing release file and a changelog that does not follow the release.
+git reset -q --hard "$base"
+sed -i "/-vendor\.tar\.zst\t/s|/download/$start/|/download/v0.1.0-alpha.4/|" sources.tsv
+try env VTIUM_RELEASES_JSON="$tmp/newer.json" ./bump-release
+git checkout -q sources.tsv
+refused "rows from different releases are refused" "the release files must come from one release"
+sed -i '/-dependencies\.tsv\t/d' sources.tsv
+try env VTIUM_RELEASES_JSON="$tmp/newer.json" ./bump-release
+git checkout -q sources.tsv
+refused "a missing release file is refused" "it must take vtium-${start#v}.tar.gz vtium-${start#v}-vendor.tar.zst vtium-${start#v}-dependencies.tsv"
+sed -i "1s/^vtium ([^)]*)/vtium (0.0.1-1)/" debian/changelog
+try env VTIUM_RELEASES_JSON="$tmp/newer.json" ./bump-release
+git checkout -q debian/changelog
+refused "a changelog that does not follow the release is refused" "so it must be $start_upstream-N"
+
+# A README whose table has lost the row is refused.
+sed -i '/^| `vtium` |/d' README.md
+git commit -q -am "no row for vtium"
+try env VTIUM_RELEASES_JSON="$tmp/newer.json" ./bump-release
+refused "a README without the row for vtium is refused" "README.md has no row for vtium"
+
+if [ "$fails" = 0 ]; then
+	echo "test-bump-release: every case passed"
+else
+	echo "test-bump-release: $fails case(s) failed" >&2
+	exit 1
+fi

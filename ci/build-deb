@@ -1,0 +1,92 @@
+#!/bin/bash
+# Builds the packages in a Debian 13 container, lints them with lintian, and
+# installs them in a fresh Debian 13 container to check that they run. The
+# build workflow, .github/workflows/build.yml, runs it, and so can anyone
+# with docker that runs without sudo.
+#
+#   ci/build-deb OUT
+#
+# The steps, each of which stops the run when it fails:
+#
+#   1. ./prepare-source lays out the build tree in OUT/src, from the files
+#      sources.tsv pins, each checked against its SHA-256. The download
+#      cache is $XDG_CACHE_HOME/vtium-debian/sources, or VTIUM_DEBIAN_CACHE
+#      when that is set.
+#   2. docker builds the build image from ci/Dockerfile: Debian 13 with the
+#      build dependencies of debian/control.
+#   3. dpkg-buildpackage -b builds the packages in that image, with the
+#      container's network turned off, so the build proves it needs none.
+#      The packages land in OUT/src, beside the tree.
+#   4. lintian checks the .changes file and every package. An error fails
+#      the run; debian/*.lintian-overrides say why each override stands.
+#   5. A fresh debian:trixie container installs the packages with apt, as a
+#      user's apt install ./vtium_*.deb does, runs vtium --version and
+#      vtium check-config, then removes and purges vtium. The container is
+#      not booted with systemd, so the install's vtium console refuses to
+#      claim a VT, and the install must succeed all the same.
+#
+# The packages are then copied to OUT/debs. The run writes nothing outside
+# OUT and the download cache.
+set -euo pipefail
+
+die() {
+	printf 'build-deb: %s\n' "$*" >&2
+	exit 1
+}
+[ $# = 1 ] || die "usage: ci/build-deb OUT"
+top=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
+mkdir -p "$1"
+out=$(cd "$1" && pwd)
+[ -z "$(ls -A "$out")" ] || die "$out is not empty"
+
+group() { [ -z "${GITHUB_ACTIONS-}" ] || echo "::group::$*"; echo "build-deb: $*"; }
+endgroup() { [ -z "${GITHUB_ACTIONS-}" ] || echo "::endgroup::"; }
+
+group "lay out the build tree"
+"$top/prepare-source" --cache "${VTIUM_DEBIAN_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/vtium-debian/sources}" "$out/src"
+tree=$(find "$out/src" -mindepth 1 -maxdepth 1 -type d -name 'vtium-*')
+endgroup
+
+group "build the build image"
+image=vtium-debian-build:$(cat "$top/ci/Dockerfile" "$top/debian/control" | sha256sum | cut -c1-16)
+docker build -q -t "$image" --build-arg UID="$(id -u)" --build-arg GID="$(id -g)" \
+	-f "$top/ci/Dockerfile" "$top/debian"
+endgroup
+
+group "build the packages with no network"
+docker run --rm --network none -v "$out/src:/build" -w "/build/${tree##*/}" "$image" \
+	dpkg-buildpackage -b -uc -us
+endgroup
+
+group "lintian"
+changes=$(cd "$out/src" && ls vtium_*.changes)
+docker run --rm --network none -v "$out/src:/build:ro" -w /build "$image" \
+	lintian --fail-on error --info --display-level '>=info' --show-overrides "$changes"
+endgroup
+
+mkdir "$out/debs"
+cp "$out"/src/*.deb "$out/debs/"
+
+group "install the packages in a fresh Debian 13"
+docker run --rm -v "$out/debs:/debs:ro" debian:trixie bash -euc '
+	export DEBIAN_FRONTEND=noninteractive
+	apt-get update -q
+	cd /debs
+	apt-get install -y --no-install-recommends ./vtium-terminfo_*.deb ./vtium_*_*.deb
+	echo "--- vtium --version"
+	vtium --version
+	echo "--- vtium check-config"
+	vtium check-config
+	echo "--- infocmp xterm-vtium"
+	infocmp -x xterm-vtium >/dev/null && echo "the terminfo entry xterm-vtium reads"
+	echo "--- the accounts the sysusers files make"
+	getent passwd vtium vtium-session vtium-image
+	echo "--- apt-get remove vtium"
+	apt-get remove -y vtium
+	echo "--- apt-get purge vtium vtium-terminfo"
+	apt-get purge -y vtium vtium-terminfo
+	! dpkg -l vtium 2>/dev/null | grep -q "^ii"
+'
+endgroup
+ls -l "$out/debs"
+echo "build-deb: the packages built, passed lintian, and installed and ran in a fresh Debian 13."

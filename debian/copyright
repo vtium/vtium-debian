@@ -1,0 +1,536 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: vtium
+Upstream-Contact: Aaron Bockelie <aaron@bockelie.com>
+Source: https://github.com/vtium/vtium
+Comment:
+ The packages build from a vtium release's source archive and its vendor
+ archive, which holds the source of every outside crate vtium builds with.
+ vtium's COPYING lists the authors, and the notice of each third-party part
+ vtium builds in or installs. The installed packages carry COPYING and the
+ license texts it names in /usr/share/licenses/vtium/ and
+ /usr/share/licenses/vtium-terminfo/, and the vendor archive's manifest, with
+ each crate's version and license, in
+ /usr/share/doc/vtium/vtium-VERSION-dependencies.tsv.
+
+Files: *
+Copyright: 2026 Aaron Bockelie <aaron@bockelie.com>
+ 2011-2013 David Herrmann <dh.herrmann@googlemail.com>
+ 2017-2018 Aetf <aetf@unlimitedcodeworks.xyz>
+ the kmscon and libtsm contributors
+License: MIT
+Comment:
+ vtium is a Rust port derived from kmscon and libtsm. A source file ported
+ from kmscon or libtsm keeps the copyright notice that file carried.
+
+Files: crates/vtium-font/data/unifont.hex
+Copyright: 1998-2025 Roman Czyborra, Paul Hardy, Qianqian Fang, Andrew Miller,
+ Johnnie Weaver, David Corbett, Ælla Chiana Moskopp, Rebecca Bettencourt,
+ Minseo Lee, Ho-Seok Ee, et al.
+License: OFL-1.1
+Comment:
+ GNU Unifont 17.0.03, built into vtium-font and installed as
+ /usr/share/vtium/fonts/unifont_all-17.0.03.hex. Unifont is dual-licensed
+ under the SIL Open Font License 1.1 and the GNU GPL 2 or later with the GNU
+ font embedding exception; vtium takes it under the OFL-1.1.
+
+Files: crates/vtium-font/data/ter-u*.bdf
+Copyright: 2020 Dimitar Toshkov Zhekov, with Reserved Font Name "Terminus Font"
+License: OFL-1.1
+Comment:
+ Terminus Font 4.49.1. vtium-font cuts the 8x16 and 16x32 strikes of its
+ built-in font from these files; the strikes are a modified version of the
+ font, so they carry vtium's name and not the reserved name. The package
+ also installs Terminus Font 4.49.1's eighteen BDF files, gzipped and
+ otherwise unchanged, in /usr/share/vtium/fonts, from the release archive
+ terminus-font-4.49.1.tar.gz, which the build reads.
+
+Files: crates/vtium-font/data/unscii-8*
+Copyright: Viznut
+License: public-domain
+Comment:
+ The 8x8 strike of vtium's built-in font is cut from Unscii-8, which is in
+ the public domain, with four glyphs of vtium's own under vtium's MIT
+ license (crates/vtium-font/data/vtium-8x8.hex).
+
+Files: tools/cullet-mono/*
+Copyright: 2026 Aaron Bockelie <aaron@bockelie.com>
+License: MIT
+Comment:
+ The tool that builds Cullet Mono. Cullet Mono's faces, which the package
+ installs as /usr/share/vtium/fonts/CulletMono-Regular.ttf and
+ CulletMono-Bold.ttf, are built during the package build from Terminus (TTF)
+ 4.49.3 (terminus-ttf-4.49.3.zip) and Nerd Fonts' font patcher 3.4.0
+ (FontPatcher.zip). Cullet Mono as a whole is a Modified Version of
+ Terminus (TTF) under the OFL-1.1:
+ .
+ Copyright (c) 2010 Dimitar Toshkov Zhekov, with Reserved Font Name
+ "Terminus Font".
+ Copyright (c) 2011-2023 Tilman Blumenbach, with Reserved Font Name
+ "Terminus (TTF)".
+ .
+ Its icon sets keep their own licenses: MIT (Seti-UI and Nerd Fonts' own
+ icons, Devicons, Powerline Symbols, Powerline Extra Symbols, Font Awesome
+ Extension, Power Symbols, Octicons), OFL-1.1 (Nerd Fonts' glyph fonts,
+ Pomicons, Weather Icons), CC-BY-4.0 (Font Awesome, Codicons) and
+ Apache-2.0 (Material Design Icons). NOTICES.txt in
+ /usr/share/licenses/vtium/cullet-mono/ gives each set's copyright and
+ license, beside the verbatim license files it names.
+
+Files: crates/vtium-term/gen-color-names/src/rgb-license.txt
+ crates/vtium-term/src/terminal/color/names.rs
+ crates/vtium-term/src/terminal/color/rgb.txt
+Copyright: 1985, 1989, 1998 The Open Group
+ 1994, 2008 Oracle and/or its affiliates
+License: MIT-open-group and MIT
+Comment:
+ X11's color names, from the rgb.txt of X.Org's rgb-1.1.1. The license
+ texts are installed as /usr/share/licenses/vtium/rgb-license.txt.
+
+Files: crates/vtium-term/src/unicode/*
+ crates/vtium-term/gen-unicode/*
+ crates/vtium-font/src/letters/data.rs
+ crates/vtium-config/gen-shaping/*
+ crates/vtium-font-helper/src/cover.rs
+Copyright: 1991-2026 Unicode, Inc.
+License: Unicode-3.0
+Comment:
+ The tables made from the Unicode Character Database 18.0.0, Unicode's
+ emoji data, the Unicode Common Locale Data Repository 49 and Unicode's
+ mapping files for GB2312, GBK, Big5, JIS X 0208 and KS X 1001, which vtium
+ and vtium-config build in. COPYING names each table and the generator that
+ writes it.
+
+Files: crates/vtium-font/src/sprite.rs
+ crates/vtium-term/src/placeholder.rs
+Copyright: 2024 Mitchell Hashimoto, Ghostty contributors
+ 2026 Aaron Bockelie <aaron@bockelie.com>
+License: MIT
+Comment:
+ The geometry of vtium-font's sprites, adapted from Ghostty's sprite font,
+ and the table of the kitty placeholder's diacritics, copied from Ghostty's
+ src/terminal/kitty/graphics_unicode.zig.
+
+Files: crates/vtium-config/licenses/tiny-skia-LICENSE
+Copyright: 2011 Google Inc.
+ 2020 Yevhenii Reizner
+License: BSD-3-Clause
+Comment:
+ resvg's rasterizer tiny-skia 0.12.0 and tiny-skia-path 0.12.0, built into
+ vtium-config from vendor/. The license text is installed as
+ /usr/share/licenses/vtium/tiny-skia-LICENSE.
+
+Files: crates/vtium-script-samples/*
+Copyright: the Tatoeba contributors that crates/vtium-script-samples/NOTICE names
+ 2026 Aaron Bockelie <aaron@bockelie.com>
+License: CC-BY-2.0-FR
+Comment:
+ The sentences that vtium-config's Fonts tab shows on its script sample
+ cards come from Tatoeba, https://tatoeba.org, unchanged. Each is the work
+ of its contributor; COPYING names the sentences and their contributors, and
+ crates/vtium-script-samples/NOTICE gives each sentence's text. The Braille
+ card is written for vtium and comes under vtium's MIT license.
+
+Files: crates/vtium/install/palettes/catppuccin-*
+Copyright: 2021 Catppuccin
+License: MIT
+
+Files: crates/vtium/install/palettes/dracula*
+Copyright: 2023 Dracula Theme
+License: MIT
+
+Files: crates/vtium/install/palettes/gruvbox-*
+Copyright: 2018 Pavel Pertsev
+License: MIT
+
+Files: crates/vtium/install/palettes/tokyo-night*
+Copyright: the Tokyo Night authors
+License: Apache-2.0
+Comment:
+ The license texts of the color schemes are installed in
+ /usr/share/licenses/vtium/palettes/.
+
+Files: crates/*/tests/*
+ crates/vtium-platform/tests/keymaps/*
+Copyright: the holders that COPYING names for each test fixture
+License: test-fixtures
+Comment:
+ The tests' fixtures: subsets of DejaVu Sans Mono and of Noto fonts,
+ HarfRust's and HarfBuzz's shaping cases, xkeyboard-config's layouts and
+ lists made from Unicode's test data. vtium's tests read them; no package
+ installs them.
+
+Files: vendor/*
+Copyright: the authors of each crate, as each crate's Cargo.toml and license
+ files in vendor/ name them
+License: Apache-2.0 or MIT or 0BSD or BSD-2-Clause or BSD-3-Clause or BSL-1.0
+ or ISC or LGPL-2.1+ or Unicode-3.0 or Unlicense or Zlib or bzip2-1.0.6 or
+ LLVM-exception
+Comment:
+ The vendor archive of the release: the source of every outside crate in
+ vtium's Cargo.lock. Each crate is under the license expression its
+ Cargo.toml gives, which vtium-VERSION-dependencies.tsv lists crate by
+ crate; most are under "MIT OR Apache-2.0". The License field above names
+ every license that occurs in those expressions, and the build checks it
+ against the manifest (debian/check-copyright). The License paragraphs
+ below give each text that /usr/share/common-licenses does not hold.
+
+Files: debian/*
+Copyright: 2026 Aaron Bockelie <aaron@bockelie.com>
+License: MIT
+
+License: MIT
+ Permission is hereby granted, free of charge, to any person obtaining
+ a copy of this software and associated documentation files
+ (the "Software"), to deal in the Software without restriction, including
+ without limitation the rights to use, copy, modify, merge, publish,
+ distribute, sublicense, and/or sell copies of the Software, and to
+ permit persons to whom the Software is furnished to do so, subject to
+ the following conditions:
+ .
+ The above copyright notice and this permission notice shall be included
+ in all copies or substantial portions of the Software.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+ OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+ IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ Permission is hereby granted, free of charge, to any person obtaining a
+ copy of data files and any associated documentation (the "Data Files") or
+ software and any associated documentation (the "Software") to deal in the
+ Data Files or Software without restriction, including without limitation
+ the rights to use, copy, modify, merge, publish, distribute, and/or sell
+ copies of the Data Files or Software, and to permit persons to whom the
+ Data Files or Software are furnished to do so, provided that either (a)
+ this copyright and permission notice appear with all copies of the Data
+ Files or Software, or (b) this copyright and permission notice appear in
+ associated Documentation.
+ .
+ THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+ KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+ THIRD PARTY RIGHTS.
+ .
+ IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+ BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+ OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+ WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+ FILES OR SOFTWARE.
+ .
+ Except as contained in this notice, the name of a copyright holder shall
+ not be used in advertising or otherwise to promote the sale, use or other
+ dealings in these Data Files or Software without prior written
+ authorization of the copyright holder.
+ .
+ = arrayref's License, BSD-2-Clause =
+ .
+ The license of arrayref above, as its crate publishes it in its LICENSE file:
+ .
+ Copyright (c) 2015 David Roundy <roundyd@physics.oregonstate.edu>
+ All rights reserved.
+ .
+ Redistribution and use in source and binary forms, with or without
+ modification, are permitted provided that the following conditions are
+ met:
+ .
+ 1. Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+ .
+ 2. Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in the
+    documentation and/or other materials provided with the
+    distribution.
+ .
+ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+ LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+ A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+ HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+ SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+ LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+ (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+License: MIT-open-group
+ Permission to use, copy, modify, distribute, and sell this software and its
+ documentation for any purpose is hereby granted without fee, provided that
+ the above copyright notice appear in all copies and that both that
+ copyright notice and this permission notice appear in supporting
+ documentation.
+ .
+ The above copyright notice and this permission notice shall be included
+ in all copies or substantial portions of the Software.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+ OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+ IN NO EVENT SHALL THE OPEN GROUP BE LIABLE FOR ANY CLAIM, DAMAGES OR
+ OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+ OTHER DEALINGS IN THE SOFTWARE.
+ .
+ Except as contained in this notice, the name of The Open Group shall
+ not be used in advertising or otherwise to promote the sale, use or
+ other dealings in this Software without prior written authorization
+ from The Open Group.
+
+License: Unicode-3.0
+ UNICODE LICENSE V3
+ .
+ COPYRIGHT AND PERMISSION NOTICE
+ .
+ Copyright © 1991-2026 Unicode, Inc.
+ .
+ NOTICE TO USER: Carefully read the following legal agreement. BY
+ DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+ SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+ TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+ DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+ .
+ Permission is hereby granted, free of charge, to any person obtaining a
+ copy of data files and any associated documentation (the "Data Files") or
+ software and any associated documentation (the "Software") to deal in the
+ Data Files or Software without restriction, including without limitation
+ the rights to use, copy, modify, merge, publish, distribute, and/or sell
+ copies of the Data Files or Software, and to permit persons to whom the
+ Data Files or Software are furnished to do so, provided that either (a)
+ this copyright and permission notice appear with all copies of the Data
+ Files or Software, or (b) this copyright and permission notice appear in
+ associated Documentation.
+ .
+ THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+ KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+ THIRD PARTY RIGHTS.
+ .
+ IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+ BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+ OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+ WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+ FILES OR SOFTWARE.
+ .
+ Except as contained in this notice, the name of a copyright holder shall
+ not be used in advertising or otherwise to promote the sale, use or other
+ dealings in these Data Files or Software without prior written
+ authorization of the copyright holder.
+
+License: BSD-3-Clause
+ Redistribution and use in source and binary forms, with or without
+ modification, are permitted provided that the following conditions are
+ met:
+ .
+   * Redistributions of source code must retain the above copyright
+     notice, this list of conditions and the following disclaimer.
+ .
+   * Redistributions in binary form must reproduce the above copyright
+     notice, this list of conditions and the following disclaimer in
+     the documentation and/or other materials provided with the
+     distribution.
+ .
+   * Neither the name of the copyright holder nor the names of its
+     contributors may be used to endorse or promote products derived
+     from this software without specific prior written permission.
+ .
+ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+ LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+ A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+ OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+ SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+ LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+ (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+License: BSD-2-Clause
+ Redistribution and use in source and binary forms, with or without
+ modification, are permitted provided that the following conditions are
+ met:
+ .
+ 1. Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+ .
+ 2. Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in the
+    documentation and/or other materials provided with the
+    distribution.
+ .
+ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+ LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+ A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+ HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+ SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+ LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+ (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+License: 0BSD
+ Permission to use, copy, modify, and/or distribute this software for
+ any purpose with or without fee is hereby granted.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN
+ AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT
+ OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+License: ISC
+ Permission to use, copy, modify, and/or distribute this software for any purpose with or without
+ fee is hereby granted, provided that the above copyright notice and this permission notice appear
+ in all copies.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS
+ SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE
+ AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT,
+ NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+ THIS SOFTWARE.
+
+License: Zlib
+ This software is provided 'as-is', without any express or implied warranty. In
+ no event will the authors be held liable for any damages arising from the use of
+ this software.
+ .
+ Permission is granted to anyone to use this software for any purpose, including
+ commercial applications, and to alter it and redistribute it freely, subject to
+ the following restrictions:
+ .
+ 1. The origin of this software must not be misrepresented; you must not claim
+     that you wrote the original software. If you use this software in a product,
+     an acknowledgment in the product documentation would be appreciated but is
+     not required.
+ .
+ 2. Altered source versions must be plainly marked as such, and must not be
+     misrepresented as being the original software.
+ .
+ 3. This notice may not be removed or altered from any source distribution.
+
+License: Unlicense
+ This is free and unencumbered software released into the public domain.
+ .
+ Anyone is free to copy, modify, publish, use, compile, sell, or
+ distribute this software, either in source code form or as a compiled
+ binary, for any purpose, commercial or non-commercial, and by any
+ means.
+ .
+ In jurisdictions that recognize copyright laws, the author or authors
+ of this software dedicate any and all copyright interest in the
+ software to the public domain. We make this dedication for the benefit
+ of the public at large and to the detriment of our heirs and
+ successors. We intend this dedication to be an overt act of
+ relinquishment in perpetuity of all present and future rights to this
+ software under copyright law.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+ EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+ IN NO EVENT SHALL THE AUTHORS BE LIABLE FOR ANY CLAIM, DAMAGES OR
+ OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+ OTHER DEALINGS IN THE SOFTWARE.
+ .
+ For more information, please refer to <http://unlicense.org/>
+
+License: bzip2-1.0.6
+ Redistribution and use in source and binary forms, with or without
+ modification, are permitted provided that the following conditions
+ are met:
+ .
+ 1. Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+ .
+ 2. The origin of this software must not be misrepresented; you must
+    not claim that you wrote the original software.  If you use this
+    software in a product, an acknowledgment in the product
+    documentation would be appreciated but is not required.
+ .
+ 3. Altered source versions must be plainly marked as such, and must
+    not be misrepresented as being the original software.
+ .
+ 4. The name of the author may not be used to endorse or promote
+    products derived from this software without specific prior written
+    permission.
+ .
+ THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS
+ OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+ WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY
+ DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE
+ GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+ INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+ WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+ NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+License: LLVM-exception
+ As an exception, if, as a result of your compiling your source code, portions
+ of this Software are embedded into an Object form of such source code, you
+ may redistribute such embedded portions in such Object form without complying
+ with the conditions of Sections 4(a), 4(b) and 4(d) of the License.
+ .
+ In addition, if you combine or link compiled forms of this Software with
+ software that is licensed under the GPLv2 ("Combined Software") and if a
+ court of competent jurisdiction determines that the patent provision (Section
+ 3), the indemnity provision (Section 9) or other Section of the License
+ conflicts with the conditions of the GPLv2, you may retroactively and
+ prospectively choose to deem waived or otherwise exclude such Section(s) of
+ the License, but only in their entirety and only with respect to the Combined
+ Software.
+
+License: Apache-2.0
+ On Debian systems, the full text of the Apache License, Version 2.0 can be
+ found in the file /usr/share/common-licenses/Apache-2.0.
+
+License: OFL-1.1
+ On Debian systems, the full text of the SIL Open Font License, Version 1.1
+ can be found in the file /usr/share/common-licenses/OFL-1.1.
+
+License: CC-BY-4.0
+ On Debian systems, the full text of the Creative Commons Attribution 4.0
+ International License can be found in the file
+ /usr/share/common-licenses/CC-BY-4.0.
+
+License: BSL-1.0
+ On Debian systems, the full text of the Boost Software License, Version
+ 1.0 can be found in the file /usr/share/common-licenses/BSL-1.0.
+
+License: LGPL-2.1+
+ This library is free software; you can redistribute it and/or modify it
+ under the terms of the GNU Lesser General Public License as published by
+ the Free Software Foundation; either version 2.1 of the License, or (at
+ your option) any later version.
+ .
+ On Debian systems, the full text of the GNU Lesser General Public License,
+ version 2.1, can be found in the file /usr/share/common-licenses/LGPL-2.1.
+
+License: CC-BY-2.0-FR
+ Creative Commons Attribution 2.0 France,
+ https://creativecommons.org/licenses/by/2.0/fr/, the license under which
+ Tatoeba publishes each sentence. Sentence N's page is
+ https://tatoeba.org/en/sentences/show/N, which names its contributor.
+
+License: public-domain
+ Unscii is in the public domain; its author, Viznut, released it without
+ restriction.
+
+License: test-fixtures
+ Each fixture's license is the one COPYING names for it, and its text lies
+ beside the fixture in the source tree: the Bitstream Vera Fonts licence for
+ DejaVu Sans Mono's subsets, the SIL Open Font License 1.1 or the Apache
+ License 2.0 for the Noto subsets, HarfRust's MIT licence and HarfBuzz's MIT
+ ("Old MIT") licence for the shaping cases, xkeyboard-config's X11 and
+ MIT-style notices for the keyboard layouts, and the Unicode License v3 for
+ the lists made from Unicode's test data. The fixtures are not installed.

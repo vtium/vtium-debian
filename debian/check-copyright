@@ -1,0 +1,71 @@
+#!/usr/bin/python3 -I
+"""Checks that debian/copyright covers every crate license of the release.
+
+    debian/check-copyright DEPENDENCIES.tsv
+
+DEPENDENCIES.tsv is the release's vtium-VERSION-dependencies.tsv, which lists
+each crate of the vendor archive with its license expression, in SPDX's form
+as the crate's Cargo.toml gives it. The check splits each expression into its
+license names, such as "MIT OR Apache-2.0" into MIT and Apache-2.0, and fails
+on each name that has no stand-alone License paragraph in debian/copyright.
+SPDX's "-or-later" is DEP-5's "+", so LGPL-2.1-or-later is LGPL-2.1+. A crate
+of a new release that brings a license debian/copyright lacks therefore stops
+the build, until the license's text is added there.
+"""
+
+import re
+import sys
+
+
+def names(expression):
+    """The license names in an SPDX expression, or in Cargo's older form with
+    a slash between them."""
+    out = set()
+    for word in re.split(r"[\s()/]+", expression):
+        if not word or word.upper() in ("OR", "AND", "WITH"):
+            continue
+        word = re.sub(r"-or-later$", "+", word)
+        word = re.sub(r"-only$", "", word)
+        out.add(word)
+    return out
+
+
+def standalone_licenses(path):
+    """The names that stand-alone License paragraphs of a DEP-5 file give."""
+    found = set()
+    with open(path, encoding="utf-8") as f:
+        paragraphs = f.read().split("\n\n")
+    for paragraph in paragraphs:
+        fields = [line for line in paragraph.splitlines() if line and not line.startswith((" ", "\t", "#"))]
+        if any(line.startswith("Files:") for line in fields):
+            continue
+        for line in fields:
+            if line.startswith("License:"):
+                found.add(line.split(":", 1)[1].strip())
+    return found
+
+
+def main():
+    if len(sys.argv) != 2:
+        sys.exit("usage: debian/check-copyright DEPENDENCIES.tsv")
+    with open(sys.argv[1], encoding="utf-8") as f:
+        rows = [line.rstrip("\n").split("\t") for line in f]
+    if not rows or rows[0][:6] != ["name", "version", "kind", "source", "commit", "license"]:
+        sys.exit(f"{sys.argv[1]} does not start with the header name, version, kind, source, commit, license")
+    wanted = {}
+    for row in rows[1:]:
+        if len(row) < 6 or not row[5]:
+            sys.exit(f"{sys.argv[1]}: the crate {row[0]} names no license")
+        for name in names(row[5]):
+            wanted.setdefault(name, []).append(f"{row[0]} {row[1]}")
+    have = standalone_licenses("debian/copyright")
+    missing = sorted(set(wanted) - have)
+    for name in missing:
+        crates = ", ".join(wanted[name][:5])
+        print(f"debian/copyright has no License paragraph for {name}, which {crates} use", file=sys.stderr)
+    if missing:
+        sys.exit(1)
+    print(f"debian/copyright covers the {len(wanted)} licenses of the {len(rows) - 1} crates in {sys.argv[1]}")
+
+
+main()
