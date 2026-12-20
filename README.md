@@ -83,6 +83,24 @@ The watcher needs the secret `BUMP_PAT`: a fine-grained token whose resource own
 
 `test-bump-release` tests `bump-release` in a scratch clone with stand-in answers from GitHub, and needs git, jq and dpkg.
 
+## Boot the native packages and prepare a download
+
+Use the two build directories from `ci/build-deb`. Keep the older pair and its original checksums. This example upgrades Alpha 13 to the candidate revision in `debian/changelog`. Set `VTIUM` to a clone of vtium/vtium containing the [pinned driver](https://github.com/vtium/vtium/tree/bc927bf05642c52a645110d52f870b7dfbdfba11/tools/tier3/native). The packager pins that tool independently of the source release and its vendored dependencies.
+
+Use Linux x86_64 with KVM, rustc, Python 3.11 or newer, QEMU, and xorriso. Set `IMAGE` to `debian-13-generic-amd64-20261015-2632.qcow2`, the pristine cloud image pinned by `ci/native/image.sha256`. Only the seed boot uses networking to install runtime dependencies from Debian. These dependencies can change with the mirror. Both test guests then run offline with systemd and logind.
+
+```sh
+out=$(mktemp -d)
+ci/test-native "$VTIUM" "$IMAGE" 0.1.0~alpha.13-1 "$OLD_BUILD" "$NEW_BUILD" "$out/guests" &&
+    ci/prepare-download "$NEW_BUILD" "$out/guests" "$out/download"
+```
+
+The two guests check installation, an upgrade under a live shell, a saved look and font, UK keyboard, removal, and login after reboot. Keep the logs and captures for review. Keep the disks private. A failed boot stops preparation. Use a fresh directory for a new run.
+
+The second command needs trusted build and test directories. It checks the run ID and candidate version and compares the copied packages against the build and guest manifests. The output holds the two tested files, a checksum list, and manual installation instructions for this revision. The command does not publish anything. Verify the download separately before listing it in release notes. [The APT trial](apt.md) checks signed updates separately.
+
+Run `./test-prepare-download` to check a missing pass, a stale run ID, a changed package, and a mismatched manifest without booting a guest.
+
 ## License
 
 The files in this repository are under the MIT license, as vtium is.

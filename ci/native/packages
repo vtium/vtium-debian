@@ -1,0 +1,18 @@
+# Sourced only by the guest check on the test disc.
+install_pair() {
+    if [ "$1" = live ]; then
+        dpkg --compare-versions "$2" gt "$3"
+    fi
+    DEBIAN_FRONTEND=noninteractive apt-get install --no-install-recommends -y /run/a18/*.deb
+}
+
+expect_pair() {
+    local pkg
+    for pkg in vtium vtium-terminfo; do
+        test "$(dpkg-query -W -f='${Status} ${Version}' "$pkg")" = "install ok installed $1"
+    done
+}
+
+remove_pair() {
+    DEBIAN_FRONTEND=noninteractive apt-get purge -y vtium vtium-terminfo
+}

@@ -1,0 +1,43 @@
+#!/bin/bash
+# Check the handoff from a trusted guest job without starting a VM.
+set -euo pipefail
+cd "$(dirname "$(readlink -f "$0")")"
+ci=$PWD/ci
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+version=$(sed -n '1s/^vtium (\([^)]*\)).*/\1/p' "$ci/../debian/changelog")
+files=("vtium-terminfo_${version}_all.deb" "vtium_${version}_amd64.deb")
+build=$tmp/build
+result=$tmp/result
+out=$tmp/download
+mkdir -p "$build/pkgs" "$result/new"
+run=0123456789abcdef0123456789abcdef
+printf '%s\ndebian old %s\n' "$run" "$version" >"$result/run"
+for file in "${files[@]}"; do printf '%s\n' "$file" >"$result/new/$file"; done
+(cd "$result/new" && sha256sum -- "${files[@]}") >"$build/SHA256SUMS"
+cp "$build/SHA256SUMS" "$result/new/SHA256SUMS"
+stage() { ci/prepare-download "$build" "$result" "$out"; }
+reject() {
+    if stage >"$tmp/log" 2>&1 || ! grep -qF "$1" "$tmp/log"; then
+        cat "$tmp/log" >&2
+        exit 1
+    fi
+}
+reject 'guest pass'
+echo stale > "$result/passed"
+reject 'guest pass'
+echo "$run" >"$result/passed"
+first=$result/new/${files[0]}
+cp "$first" "$tmp/copy"
+printf X >>"$first"
+reject 'differs'
+mv "$tmp/copy" "$first"
+cp "$build/SHA256SUMS" "$tmp/manifest"
+: >"$build/SHA256SUMS"
+reject 'differs'
+mv "$tmp/manifest" "$build/SHA256SUMS"
+test ! -e "$out"
+stage
+(cd "$out" && sha256sum --strict -c SHA256SUMS)
+for file in "${files[@]}"; do grep -qF "./$file" "$out/INSTALL.md"; done
+reject 'fresh output'
