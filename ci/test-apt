@@ -1,0 +1,89 @@
+#!/bin/bash
+# Check the exact Debian package pair from ci/build-deb through a signed
+# repository. The private test key exists only in the signer container.
+set -euo pipefail
+if [ "$#" != 1 ]; then echo 'usage: ci/test-apt OUT' >&2; exit 1; fi
+out=$(cd "$1" && pwd)
+test -d "$out/debs"
+test -f "$out/SHA256SUMS"
+cd "$(dirname "$(readlink -f "$0")")/.."
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
+image=$(docker build -q - < ci/apt.Dockerfile)
+docker run -i --network none --rm --user "$(id -u):$(id -g)" \
+    -v "$PWD/ci:/scripts:ro" -v "$PWD/debian/changelog:/debian/changelog:ro" \
+    -v "$out/debs:/debs:ro" -v "$out/SHA256SUMS:/SHA256SUMS:ro" \
+    -v "$scratch:/out" "$image" bash -euo pipefail <<'SIGN'
+export GNUPGHOME
+GNUPGHOME=$(mktemp -d)
+gpg --batch --passphrase '' --quick-generate-key 'VTium APT rehearsal' ed25519 sign 1d
+key=$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1=="fpr" {print $10}')
+printf '%s\n' "$key" > /out/fingerprint
+/scripts/stage-apt /debs /SHA256SUMS "$key" /out/repo
+# A stale or untested binary must stop the signer.
+cp -r /debs /tmp/changed
+printf X >> /tmp/changed/vtium_*.deb
+if /scripts/stage-apt /tmp/changed /SHA256SUMS "$key" /out/bad 2>/tmp/report; then
+    echo 'The signer accepted a modified package' >&2
+    exit 1
+fi
+grep -F 'packages differ from the approved SHA256SUMS' /tmp/report
+test ! -e /out/bad
+# Even an approved digest cannot turn a renamed package into another one.
+cp /debs/vtium-terminfo_*.deb /tmp/changed/vtium_*.deb
+(cd /tmp/changed && sha256sum -- *.deb) > /tmp/renamed
+if /scripts/stage-apt /tmp/changed /tmp/renamed "$key" /out/bad 2>/tmp/report; then
+    echo 'The signer accepted a renamed package' >&2
+    exit 1
+fi
+grep -F 'metadata mismatch' /tmp/report
+test ! -e /out/bad
+SIGN
+
+docker run -i --network none --rm -v "$scratch/repo:/original:ro" \
+    -v "$scratch/fingerprint:/fingerprint:ro" -v "$PWD/ci/check-runtime:/check-runtime:ro" "$image" bash -euo pipefail <<'CLIENT'
+export DEBIAN_FRONTEND=noninteractive LC_ALL=C
+cp -r /original /repo
+install -D -m 0644 /repo/vtium.gpg /etc/apt/keyrings/vtium.gpg
+key=$(cat /fingerprint)
+cat > /etc/apt/sources.list.d/vtium.sources <<SOURCES
+Types: deb
+URIs: file:/repo
+Suites: trixie
+Components: main
+Architectures: amd64
+Signed-By: /etc/apt/keyrings/vtium.gpg $key
+SOURCES
+
+# Require APT's diagnostic for each planted defect. A setup failure alone
+# cannot satisfy a negative test.
+reject() {
+    local message=$1
+    shift
+    if "$@" >/tmp/check.log 2>&1 || ! grep -Ei "$message" /tmp/check.log; then
+        cat /tmp/check.log >&2
+        echo "Expected rejection of $* matching $message" >&2
+        exit 1
+    fi
+}
+
+grep '^Valid-Until: ' /repo/dists/trixie/InRelease
+sed -i "s/$key/1111111111111111111111111111111111111111/" /etc/apt/sources.list.d/vtium.sources
+reject 'signature verification failed|no public key|signatures couldn.t be verified|signatures were invalid' apt-get update --error-on=any
+sed -i "s/1111111111111111111111111111111111111111/$key/" /etc/apt/sources.list.d/vtium.sources
+sed -i 's/^Origin: .*/Origin: Changed/' /repo/dists/trixie/InRelease
+reject 'bad signature|signature verification failed|Bad.*signature' apt-get update --error-on=any
+cp /original/dists/trixie/InRelease /repo/dists/trixie/
+apt-get update --error-on=any
+# Keep the package size unchanged so that APT checks the actual digest.
+console=(/repo/pool/vtium_*.deb)
+printf X | dd of="${console[0]}" bs=1 conv=notrunc status=none
+reject 'hash sum mismatch' apt-get install --no-install-recommends -y vtium
+cp /original/pool/vtium_*.deb /repo/pool/
+apt-get install --no-install-recommends -y vtium
+/check-runtime
+apt-get purge -y vtium vtium-terminfo
+test ! -e /usr/bin/vtium
+CLIENT
+(cd "$out/debs" && sha256sum --strict -c "$out/SHA256SUMS")
+echo 'test-apt: signed install, runtime, purge, and tamper checks passed.'

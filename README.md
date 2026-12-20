@@ -1,6 +1,6 @@
 # VTium for Debian
 
-This repository is the Debian packaging of [vtium](https://github.com/vtium/vtium), a terminal for the Linux console that draws through KMS/DRM. It builds `.deb` files for Debian 13 (trixie) and later from each vtium release, the same way [vtium-arch](https://github.com/vtium/vtium-arch) builds vtium's Arch Linux packages. Debian 13 is the first release whose kernel, Linux 6.12, meets vtium's kernel floor. Each vtium release's packages are attached to a release of this repository of the same name, with their SHA-256 in `SHA256SUMS`.
+This repository is the Debian packaging of [vtium](https://github.com/vtium/vtium), a terminal for the Linux console that draws through KMS/DRM. It builds `.deb` files for Debian 13 (trixie) and later from each vtium release, the same way [vtium-arch](https://github.com/vtium/vtium-arch) builds vtium's Arch Linux packages. Debian 13 is the first release whose kernel, Linux 6.12, meets vtium's kernel floor. The release workflow attaches the packages and `SHA256SUMS` to a release of this repository. [Testing a signed APT repository](apt.md) explains how to check the packages before publication.
 
 ## The packages
 
@@ -13,14 +13,14 @@ The packages are built for amd64. vtium-arch's other recipes, the smallest conso
 
 ## Installing
 
-Download both `.deb` files and `SHA256SUMS` from [this repository's releases](https://github.com/vtium/vtium-debian/releases), check them, and install them with apt, which also installs what they depend on:
+When a [release](https://github.com/vtium/vtium-debian/releases) offers both packages, download the matching `.deb` files and `SHA256SUMS` to an empty directory. Check the downloads before installing them. APT also installs their dependencies.
 
 ```sh
-sha256sum --check --ignore-missing SHA256SUMS
-sudo apt install ./vtium-terminfo_*_all.deb ./vtium_*_amd64.deb
+sha256sum --check --ignore-missing SHA256SUMS &&
+    sudo apt install ./vtium-terminfo_*_all.deb ./vtium_*_amd64.deb
 ```
 
-An apt repository, with a key that signs it, comes later.
+The checksum list detects a damaged download. Anyone who can replace both downloads and the list can change the checksums too. The signed APT channel is still under test. See the [client setup for a test repository](apt.md#try-the-repository-on-a-disposable-debian-13-system).
 
 `vtium` recommends Mesa's EGL and GBM libraries, which the GPU path opens when it starts, and `libpam-systemd`, which seat mode's session needs. Without the Mesa libraries vtium draws on the CPU.
 
@@ -50,7 +50,7 @@ The build needs no network. `prepare-source` lays out the tree first, from the f
 ci/build-deb /tmp/vtium-debian-out
 ```
 
-It lays out the tree, builds an image with the build dependencies, builds the packages in it with the container's network turned off, runs lintian, and installs the packages in a fresh `debian:trixie` container. There `ci/check-runtime` checks the version, features, helpers, seat unit, PAM file, configuration, terminfo and service accounts with no compiler installed. The build then removes and purges the packages and checks what remains. The packages land in `OUT/debs`.
+It lays out the tree, builds an image with the build dependencies, builds the packages in it with the container's network turned off, runs lintian, and installs the packages in a fresh `debian:trixie` container. There `ci/check-runtime` checks the version, features, helpers, seat unit, PAM file, configuration, terminfo and service accounts with no compiler installed. The build then removes and purges the packages and checks what remains. The packages land in `OUT/debs`. The build records their digests in `OUT/SHA256SUMS` before the first installation. CI then runs `ci/test-apt OUT` before uploading the binaries.
 
 To build on a Debian 13 machine of your own instead, enable trixie-backports, then:
 

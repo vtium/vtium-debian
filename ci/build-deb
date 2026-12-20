@@ -66,6 +66,8 @@ endgroup
 
 mkdir "$out/debs"
 cp "$out"/src/*.deb "$out/debs/"
+# Record the pair before testing it. ci/test-apt checks the same bytes.
+(cd "$out/debs" && sha256sum -- *.deb) > "$out/SHA256SUMS"
 
 group "install the packages in a fresh Debian 13"
 docker run --rm -v "$out/debs:/debs:ro" -v "$top/ci/check-runtime:/check-runtime:ro" debian:trixie bash -euc '

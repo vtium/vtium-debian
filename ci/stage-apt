@@ -1,0 +1,71 @@
+#!/bin/bash
+# Stage one tested trixie/amd64 package pair as a local APT snapshot.
+# The caller supplies the approved SHA256SUMS and signing fingerprint.
+# No upload, key generation or installation takes place here.
+set -euo pipefail
+export LC_ALL=C
+umask 022
+die() {
+    printf 'stage-apt: %s\n' "$*" >&2
+    exit 1
+}
+[ "$#" = 4 ] || die 'usage: ci/stage-apt DEBS SHA256SUMS FINGERPRINT NEW-DIRECTORY'
+debs=$(cd "$1" && pwd)
+sums=$(realpath -e "$2")
+fingerprint=$3
+[[ $fingerprint =~ ^[a-fA-F0-9]{40}$ ]] || die 'expected the full OpenPGP fingerprint'
+[ ! -e "$4" ] && [ ! -L "$4" ] || die "output exists: $4"
+dest=$(realpath "$4")
+top=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
+version=$(sed -n '1s/^vtium (\([^)]*\)).*/\1/p' "$top/debian/changelog")
+[ -n "$version" ] || die 'missing Debian package version'
+work=$(mktemp -d -- "$dest.tmp.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+cd "$work"
+
+# Check private copies of both packages before indexing or signing them.
+mkdir pool
+shopt -s nullglob
+inputs=("$debs"/*.deb)
+[ "${#inputs[@]}" = 2 ] || die 'expected exactly two .deb files'
+for pair in vtium:amd64 vtium-terminfo:all; do
+    name=${pair%:*}
+    arch=${pair#*:}
+    file="${name}_${version}_${arch}.deb"
+    [ -f "$debs/$file" ] && [ ! -L "$debs/$file" ] || die "expected a regular file: $file"
+    install -m 0644 "$debs/$file" "pool/$file"
+done
+(cd pool && sha256sum -- *.deb) | sort > actual
+sort "$sums" > expected
+cmp -s actual expected || die 'packages differ from the approved SHA256SUMS'
+rm actual expected
+for file in pool/*.deb; do
+    package=$(dpkg-deb -f "$file" Package)
+    arch=$(dpkg-deb -f "$file" Architecture)
+    revision=$(dpkg-deb -f "$file" Version)
+    [ "$file" = "pool/${package}_${revision}_${arch}.deb" ] || die "metadata mismatch in $file"
+done
+
+suite=dists/trixie
+index=$suite/main/binary-amd64
+mkdir -p "$index"
+apt-ftparchive packages pool > "$index/Packages"
+[ "$(grep -c '^Package: ' "$index/Packages")" = 2 ] || die 'incomplete package index'
+gzip -n -c "$index/Packages" > "$index/Packages.gz"
+apt-ftparchive \
+    -o APT::FTPArchive::Release::Origin=vtium \
+    -o APT::FTPArchive::Release::Suite=trixie \
+    -o APT::FTPArchive::Release::Codename=trixie \
+    -o APT::FTPArchive::Release::Architectures=amd64 \
+    -o APT::FTPArchive::Release::Components=main \
+    -o APT::FTPArchive::Release::ValidTime=604800 \
+    release "$suite" > Release
+mv Release "$suite/Release"
+gpg --batch --export-options export-minimal --export "$fingerprint" > vtium.gpg
+test -s vtium.gpg || die 'signer key not found'
+gpg --batch --local-user "$fingerprint" --clearsign -o "$suite/InRelease" "$suite/Release"
+chmod 0644 "$suite/InRelease"
+chmod 0755 .
+mv -T -- "$work" "$dest"
+trap - EXIT
+echo "stage-apt: signed local snapshot in $dest"

@@ -47,6 +47,9 @@ jobs:
           VTIUM_DEBIAN_CACHE: ${{ runner.temp }}/sources
         run: ci/build-deb "$RUNNER_TEMP/out"
 
+      - name: Check a signed APT repository with an ephemeral test key
+        run: ci/test-apt "$RUNNER_TEMP/out"
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: debs
@@ -86,7 +89,7 @@ jobs:
 
       - name: shellcheck
         run: |
-          shellcheck bump-release test-bump-release test-seat-split prepare-source ci/build-deb ci/check-runtime ci/publish-release \
+          shellcheck bump-release test-bump-release test-seat-split prepare-source ci/build-deb ci/check-runtime ci/test-apt ci/stage-apt ci/publish-release \
             debian/vtium.postinst debian/vtium.prerm debian/vtium.postrm
           shellcheck -s sh debian/cache-pinned
 
