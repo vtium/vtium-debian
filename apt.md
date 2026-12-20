@@ -11,17 +11,27 @@ ci/build-deb /tmp/vtium-debian-out
 ci/test-apt /tmp/vtium-debian-out
 ```
 
-Docker needs network access to prepare the image in `ci/apt.Dockerfile`. Both test containers then run with networking disabled. The signer generates a fresh disposable signing key. Its private key stays inside that container. The client has runtime dependencies and APT tools but no compiler.
+Docker needs network access to prepare the image in `ci/apt.Dockerfile`. Both test containers then run with networking disabled. The signer generates two disposable signing keys. Both private keys stay inside that container. The client has runtime dependencies and APT tools but no compiler.
 
-The test checks five failures before installing the original packages.
+The test checks these failures before installing the original packages.
 
 - The signer refuses a package changed after the build recorded its digest.
 - The signer rejects a renamed package whose metadata disagrees with its filename.
-- APT refuses the repository when the fingerprint in its source entry is wrong.
+- APT refuses a missing keyring and an incorrect fingerprint.
+- APT refuses an expired index even when the signature is valid.
+- With an index already in its cache, APT rejects a successor key until its fingerprint is allowed. It rejects the first key again after retirement.
 - APT refuses a changed `InRelease` file.
 - APT refuses a changed package even when its file size stays the same.
 
 The client requests `vtium` by name. APT finds and installs `vtium-terminfo` through the dependency. The test runs `ci/check-runtime` and purges both packages. The check installs only required dependencies. A normal desktop installation also pulls in recommended packages such as the Mesa libraries.
+
+## Rehearse a planned key change
+
+The signer signs the same Release file with each key so that only the signature changes. The client first allows the original key. It adds the successor to the source's keyring, confirms that the original fingerprint still limits the source, then lists both full fingerprints after the keyring path in `Signed-By`. It runs a strict refresh with each signature. After a successful refresh with the successor, it drops the old fingerprint, verifies the refusal, removes the old key and verifies the refusal again. On every success it compares the cached InRelease with the bytes it asked APT to fetch.
+
+The trial carries the expected fingerprints over a test mount. A public change needs independent authentication of both fingerprints. This exercise assumes both keys are still under the signer's control.
+
+A failed [strict refresh](https://manpages.debian.org/trixie/apt/apt-get.8.en.html) stops the installation. APT can retain a previous index in its cache. Resolve the reported cause before trying again. For expired metadata, check the client clock and obtain a fresh signed snapshot of the verified packages. Leave the clock and expiry checks intact during the trial. Retry `apt-get update --error-on=any` and check the candidate versions before installing.
 
 ## Stage a snapshot for a separate client
 

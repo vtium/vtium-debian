@@ -1,6 +1,6 @@
 #!/bin/bash
 # Check the exact Debian package pair from ci/build-deb through a signed
-# repository. The private test key exists only in the signer container.
+# repository. The private test keys exist only in the signer container.
 set -euo pipefail
 if [ "$#" != 1 ]; then echo 'usage: ci/test-apt OUT' >&2; exit 1; fi
 out=$(cd "$1" && pwd)
@@ -20,6 +20,21 @@ gpg --batch --passphrase '' --quick-generate-key 'VTium APT rehearsal' ed25519 s
 key=$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1=="fpr" {print $10}')
 printf '%s\n' "$key" > /out/fingerprint
 /scripts/stage-apt /debs /SHA256SUMS "$key" /out/repo
+# Issue a correctly signed, expired version of the same index. Keep
+# the client clock and the metadata validity checks unchanged.
+release=/out/repo/dists/trixie/Release
+sed -e "s/^Date: .*/Date: $(LC_ALL=C date -Ru -d '8 days ago')/" \
+    -e "s/^Valid-Until: .*/Valid-Until: $(LC_ALL=C date -Ru -d '1 day ago')/" \
+    "$release" > /tmp/old
+gpg --batch --local-user "$key" --clearsign -o /out/expired /tmp/old
+
+gpg --batch --passphrase '' --quick-generate-key 'VTium APT successor' ed25519 sign 1d
+next=$(gpg --batch --with-colons --list-secret-keys 'VTium APT successor' | awk -F: '$1=="fpr" {print $10}')
+[[ $next =~ ^[A-F0-9]{40}$ && $key != "$next" ]]
+printf '%s\n' "$next" > /out/successor
+# Keep the Release date and contents identical across the handover.
+gpg --batch --export-options export-minimal --export "$next" > /out/next.gpg
+gpg --batch --local-user "$next" --clearsign -o /out/renewed "$release"
 # A stale or untested binary must stop the signer.
 cp -r /debs /tmp/changed
 printf X >> /tmp/changed/vtium_*.deb
@@ -40,20 +55,24 @@ grep -F 'metadata mismatch' /tmp/report
 test ! -e /out/bad
 SIGN
 
-docker run -i --network none --rm -v "$scratch/repo:/original:ro" \
-    -v "$scratch/fingerprint:/fingerprint:ro" -v "$PWD/ci/check-runtime:/check-runtime:ro" "$image" bash -euo pipefail <<'CLIENT'
+docker run -i --network none --rm -v "$scratch:/trial:ro" \
+    -v "$PWD/ci/check-runtime:/check-runtime:ro" "$image" bash -euo pipefail <<'CLIENT'
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C
-cp -r /original /repo
-install -D -m 0644 /repo/vtium.gpg /etc/apt/keyrings/vtium.gpg
-key=$(cat /fingerprint)
-cat > /etc/apt/sources.list.d/vtium.sources <<SOURCES
+cp -r /trial/repo /repo
+ring=/etc/apt/keyrings/vtium.gpg
+key=$(cat /trial/fingerprint)
+next=$(cat /trial/successor)
+source_pins() {
+    # All fingerprints share the same source-specific keyring.
+    cat > /etc/apt/sources.list.d/vtium.sources <<SOURCES
 Types: deb
 URIs: file:/repo
 Suites: trixie
 Components: main
 Architectures: amd64
-Signed-By: /etc/apt/keyrings/vtium.gpg $key
+Signed-By: $ring $*
 SOURCES
+}
 
 # Require APT's diagnostic for each planted defect. A setup failure alone
 # cannot satisfy a negative test.
@@ -67,23 +86,55 @@ reject() {
     fi
 }
 
-grep '^Valid-Until: ' /repo/dists/trixie/InRelease
-sed -i "s/$key/1111111111111111111111111111111111111111/" /etc/apt/sources.list.d/vtium.sources
-reject 'signature verification failed|no public key|signatures couldn.t be verified|signatures were invalid' apt-get update --error-on=any
-sed -i "s/1111111111111111111111111111111111111111/$key/" /etc/apt/sources.list.d/vtium.sources
-sed -i 's/^Origin: .*/Origin: Changed/' /repo/dists/trixie/InRelease
-reject 'bad signature|signature verification failed|Bad.*signature' apt-get update --error-on=any
-cp /original/dists/trixie/InRelease /repo/dists/trixie/
-apt-get update --error-on=any
+index=/repo/dists/trixie/InRelease
+grep '^Valid-Until: ' "$index"
+update=(apt-get update --error-on=any)
+refresh() {
+    "${update[@]}"
+    # Check which signature APT actually retained on a warm cache.
+    cmp "$index" /var/lib/apt/lists/*_InRelease
+}
+source_pins "$key"
+reject 'Failed to parse keyring.*No such file' "${update[@]}"
+install -D -m 0644 /repo/vtium.gpg "$ring"
+source_pins "$next"
+reject "No good signature from required signer: $next" "${update[@]}"
+source_pins "$key"
+sed -i 's/^Origin: .*/Origin: Changed/' "$index"
+reject 'bad signature|message has been manipulated' "${update[@]}"
+cp /trial/expired "$index"
+reject 'release file .* is expired' "${update[@]}"
+cp /trial/repo/dists/trixie/InRelease "$index"
+refresh
+
+# Test a planned handover with a warm index cache. A failed refresh
+# must stop the transaction even when the old list is still available.
+cp /trial/renewed "$index"
+reject "Missing key $next" "${update[@]}"
+cat /trial/next.gpg >> "$ring"
+reject "No good signature from required signer: $key" "${update[@]}"
+source_pins "$key" "$next"
+refresh
+cp /trial/repo/dists/trixie/InRelease "$index"
+refresh
+cp /trial/renewed "$index"
+refresh
+source_pins "$next"
+cp /trial/repo/dists/trixie/InRelease "$index"
+reject "No good signature from required signer: $next" "${update[@]}"
+install -m 0644 /trial/next.gpg "$ring"
+reject "Missing key $key" "${update[@]}"
+cp /trial/renewed "$index"
+refresh
 # Keep the package size unchanged so that APT checks the actual digest.
 console=(/repo/pool/vtium_*.deb)
 printf X | dd of="${console[0]}" bs=1 conv=notrunc status=none
 reject 'hash sum mismatch' apt-get install --no-install-recommends -y vtium
-cp /original/pool/vtium_*.deb /repo/pool/
+cp /trial/repo/pool/vtium_*.deb /repo/pool/
 apt-get install --no-install-recommends -y vtium
 /check-runtime
 apt-get purge -y vtium vtium-terminfo
 test ! -e /usr/bin/vtium
 CLIENT
 (cd "$out/debs" && sha256sum --strict -c "$out/SHA256SUMS")
-echo 'test-apt: signed install, runtime, purge, and tamper checks passed.'
+echo 'test-apt: bootstrap, expiry, rotation, retry, signed install, runtime, purge and tamper checks passed.'
