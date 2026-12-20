@@ -89,6 +89,9 @@ Comment:
 Files: crates/vtium-term/src/unicode/*
  crates/vtium-term/gen-unicode/*
  crates/vtium-font/src/letters/data.rs
+ crates/vtium-font/src/marks/data.rs
+ crates/vtium-font/src/syllable/data.rs
+ crates/vtium-font-helper/src/shaping/data.rs
  crates/vtium-config/gen-shaping/*
  crates/vtium-font-helper/src/cover.rs
 Copyright: 1991-2026 Unicode, Inc.

@@ -9,13 +9,13 @@
 # vtium-arch's recipes. The build settings are those of vtium-arch's vtium
 # recipe (ADR-1500 D8):
 #
-#   - PREFIX=/usr, so the console starts its glyph helper at
-#     /usr/bin/vtium-config and its image helper at /usr/bin/vtium-image.
+#   - PREFIX=/usr, so the console starts its font helper at
+#     /usr/bin/vtium-font-helper and its image helper at /usr/bin/vtium-image.
 #   - FEATURES: right-to-left text (bidi), pictures (images), seat mode
 #     through libseat and logind, the frame filters that draw a look's
 #     effects (filters), faster scrolling on the CPU (scroll-pan), the
-#     privilege split that runs most of vtium without root (split), and the
-#     GPU path (gpu).
+#     privilege split that runs most of vtium without root (split), a
+#     process per console (session-processes), and the GPU path (gpu).
 #   - HWACCEL=on: the console draws on the GPU path unless a line
 #     no-hwaccel in /etc/vtium/vtium.conf turns it off.
 #   - DISPLAY_BUFFERS=3: the console keeps three buffers for each display.
@@ -35,7 +35,7 @@
 
 include /usr/share/dpkg/pkg-info.mk
 
-FEATURES := images logind gpu bidi libseat filters scroll-pan split
+FEATURES := images logind gpu bidi libseat filters scroll-pan split session-processes
 HWACCEL := on
 
 export CARGO_HOME := $(CURDIR)/debian/cargo-home
@@ -75,7 +75,7 @@ override_dh_auto_configure:
 
 # The Terminus and Unifont files, Cullet Mono's faces, each checked against
 # vtium's pins, then the console with the minspec profile, vtium-config,
-# vtium-clipboard and the image helper.
+# vtium-clipboard, the font helper and the image helper.
 override_dh_auto_build:
 	ninja -C $(FONTFORGE_BUILD)
 	ninja -C $(FONTFORGE_BUILD) install

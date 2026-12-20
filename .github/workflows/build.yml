@@ -81,9 +81,12 @@ jobs:
       - name: test-bump-release
         run: su checker -c ./test-bump-release
 
+      - name: Report running consoles and remaining links
+        run: su checker -c ./test-seat-split
+
       - name: shellcheck
         run: |
-          shellcheck bump-release test-bump-release prepare-source ci/build-deb ci/publish-release \
+          shellcheck bump-release test-bump-release test-seat-split prepare-source ci/build-deb ci/check-runtime ci/publish-release \
             debian/vtium.postinst debian/vtium.prerm debian/vtium.postrm
           shellcheck -s sh debian/cache-pinned
 

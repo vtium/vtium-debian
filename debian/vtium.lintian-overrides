@@ -1,7 +1,3 @@
-# The package is built for vtium's own releases on GitHub, not uploaded to
-# Debian, so no ITP bug exists for its first changelog entry to close.
-vtium: initial-upload-closes-no-bugs [usr/share/doc/vtium/changelog.Debian.gz:1]
-
 # The maintainer scripts call systemctl list-units only to name the vtium
 # units that run now, so the messages can say which VTs still run the old
 # build. They enable, start, stop and restart no unit; vtium console does
@@ -9,13 +5,14 @@ vtium: initial-upload-closes-no-bugs [usr/share/doc/vtium/changelog.Debian.gz:1]
 vtium: maintainer-script-calls-systemctl [postinst:*]
 vtium: maintainer-script-calls-systemctl [prerm:*]
 
-# vtium@.service and vtium-seat@.service each take a VT's place in the
+# The direct mode unit and both seat mode units take a VT's place in the
 # login, as getty@.service does, and like it they are wanted by
 # getty.target. vtium console enable links them per VT.
 vtium: systemd-service-file-refers-to-unusual-wantedby-target getty.target [usr/lib/systemd/system/vtium-seat@.service]
+vtium: systemd-service-file-refers-to-unusual-wantedby-target getty.target [usr/lib/systemd/system/vtium-seat-split@.service]
 vtium: systemd-service-file-refers-to-unusual-wantedby-target getty.target [usr/lib/systemd/system/vtium@.service]
 
-# vtium-image is the image helper that the console starts for a session; a
-# person never runs it, and vtium ships no manual page for it. vtium(8)
-# describes it.
+# The console starts the image and font helpers itself. vtium ships
+# no separate manual page for either helper.
 vtium: no-manual-page [usr/bin/vtium-image]
+vtium: no-manual-page [usr/bin/vtium-font-helper]

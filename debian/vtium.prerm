@@ -13,10 +13,10 @@
 set -e
 
 # The units of vtium that run now, in direct mode (vtium@ttyN.service) or
-# in seat mode (vtium-seat@ttyN.service), one name a line, or nothing.
+# in either seat mode unit, one name per line.
 _vtium_running() {
-	systemctl list-units 'vtium@*' 'vtium-seat@*' --state=running --plain --no-legend 2>/dev/null |
-		awk '$1 ~ /^vtium(-seat)?@tty[0-9]+\.service$/ { print $1 }'
+	systemctl list-units 'vtium@*' 'vtium-seat@*' 'vtium-seat-split@*' --state=running --plain --no-legend 2>/dev/null |
+		awk '$1 ~ /^vtium(-seat(-split)?)?@tty[0-9]+\.service$/ { print $1 }'
 }
 
 # _vtium_console WORDS...: runs vtium console WORDS and prints what it said,
@@ -29,16 +29,17 @@ _vtium_console() {
 	return "$status"
 }
 
-# The links to vtium's units, vtium@.service and vtium-seat@.service, under
+# The links to vtium's direct mode unit and both seat mode units under
 # /etc/systemd/system, one path a line, or nothing: the template link, each
 # VT's own link, and each VT's want at boot.
 _vtium_links() {
 	local l d=/etc/systemd/system
 	for l in "$d"/autovt@.service "$d"/autovt@tty*.service \
-		"$d"/getty.target.wants/vtium@tty*.service "$d"/getty.target.wants/vtium-seat@tty*.service; do
+		"$d"/getty.target.wants/vtium@tty*.service "$d"/getty.target.wants/vtium-seat@tty*.service \
+		"$d"/getty.target.wants/vtium-seat-split@tty*.service; do
 		[ -L "$l" ] || continue
 		case $(readlink "$l") in
-		/usr/lib/systemd/system/vtium@.service | /usr/lib/systemd/system/vtium-seat@.service)
+		/usr/lib/systemd/system/vtium@.service | /usr/lib/systemd/system/vtium-seat@.service | /usr/lib/systemd/system/vtium-seat-split@.service)
 			printf '%s\n' "$l" ;;
 		esac
 	done
@@ -63,8 +64,8 @@ _vtium_remove() {
 	printf '%s\n' "    until it stops:"
 	# shellcheck disable=SC2086 # one unit name a word
 	printf '      %s\n' $running
-	printf '%s\n' "    sudo systemctl stop vtium@ttyN.service stops one, which ends every"
-	printf '%s\n' "    session on that VT."
+	printf '%s\n' "    Stop one with sudo systemctl stop UNIT, using its name above. This ends"
+	printf '%s\n' "    every session on that VT."
 	if [ -n "$(_vtium_links)" ]; then
 		printf '%s\n' "    A VT whose link still names one of vtium's units then has no console"
 		printf '%s\n' "    unit; the removal lists those links when it ends."

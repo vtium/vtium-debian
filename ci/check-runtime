@@ -1,0 +1,25 @@
+#!/bin/bash
+# In a fresh Debian 13 container, check what apt just installed. A package
+# can install cleanly while it lacks a feature, a helper, or its unit.
+set -euo pipefail
+
+for tool in rustc cargo cc; do
+	if command -v "$tool" >/dev/null; then
+		echo "Unexpected build tool in the runtime container: $tool" >&2
+		exit 1
+	fi
+done
+
+version=$(dpkg-query -W -f='${Version}' vtium)
+upstream=${version%-*}
+report=$(vtium --version)
+printf '%s\n' "$report"
+grep -Fx "vtium ${upstream/\~/-}" <<<"$report" >/dev/null
+grep -Fx 'features bidi filters gpu images libseat logind scroll-pan session-processes split' <<<"$report" >/dev/null
+test -x /usr/bin/vtium-font-helper
+test -x /usr/bin/vtium-image
+test -f /usr/lib/systemd/system/vtium-seat-split@.service
+test -f /etc/pam.d/vtium
+vtium check-config
+infocmp -x xterm-vtium >/dev/null
+getent passwd vtium vtium-session vtium-image

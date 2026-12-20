@@ -71,10 +71,11 @@ Description: terminal for the Linux console, drawn through KMS/DRM
  .
  This build has right-to-left text, pictures, seat mode through libseat and
  logind, the frame filters that draw a look's effects, faster scrolling on
- the CPU, and the privilege split that runs most of vtium without root. The
- GPU path is on by default. It ships vtium-config, the font tool and glyph
- helper, vtium-clipboard, the image helper vtium-image, and vtium's font
- files: Terminus, GNU Unifont and Cullet Mono.
+ the CPU, and the privilege split that runs most of vtium without root.
+ With Landlock ABI 6 and the service accounts, each session runs in
+ its own process. The GPU path is on by default.
+ The package ships vtium-config, vtium-font-helper, vtium-clipboard,
+ vtium-image and the fonts Terminus, GNU Unifont and Cullet Mono.
  .
  On a first install, the package gives vtium every free virtual terminal
  with "vtium console enable --direct --all", from the next boot on.

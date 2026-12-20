@@ -206,7 +206,13 @@ awk -F'\t' -v old="$old" -v rows="$new_rows" '
 mv sources.tsv.new sources.tsv
 
 new_debian=$best_upstream-1
-signer="${DEBFULLNAME:-vtium-debian watcher} <${DEBEMAIL:-41898282+github-actions[bot]@users.noreply.github.com}>"
+# GitHub's bot address contains brackets. The Debian changelog needs
+# quotes around that part for lintian to read the contact as one address.
+email=${DEBEMAIL:-41898282+github-actions[bot]@users.noreply.github.com}
+if [ "$email" = '41898282+github-actions[bot]@users.noreply.github.com' ]; then
+	email='"41898282+github-actions[bot]"@users.noreply.github.com'
+fi
+signer="${DEBFULLNAME:-vtium-debian watcher} <$email>"
 when=${VTIUM_BUMP_DATE:-$(LC_ALL=C date -R)}
 {
 	printf 'vtium (%s) %s; urgency=medium\n\n' "$new_debian" "$distribution"

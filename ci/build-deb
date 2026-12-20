@@ -68,24 +68,23 @@ mkdir "$out/debs"
 cp "$out"/src/*.deb "$out/debs/"
 
 group "install the packages in a fresh Debian 13"
-docker run --rm -v "$out/debs:/debs:ro" debian:trixie bash -euc '
+docker run --rm -v "$out/debs:/debs:ro" -v "$top/ci/check-runtime:/check-runtime:ro" debian:trixie bash -euc '
 	export DEBIAN_FRONTEND=noninteractive
 	apt-get update -q
 	cd /debs
 	apt-get install -y --no-install-recommends ./vtium-terminfo_*.deb ./vtium_*_*.deb
-	echo "--- vtium --version"
-	vtium --version
-	echo "--- vtium check-config"
-	vtium check-config
-	echo "--- infocmp xterm-vtium"
-	infocmp -x xterm-vtium >/dev/null && echo "the terminfo entry xterm-vtium reads"
-	echo "--- the accounts the sysusers files make"
-	getent passwd vtium vtium-session vtium-image
+	/check-runtime
 	echo "--- apt-get remove vtium"
 	apt-get remove -y vtium
 	echo "--- apt-get purge vtium vtium-terminfo"
 	apt-get purge -y vtium vtium-terminfo
-	! dpkg -l vtium 2>/dev/null | grep -q "^ii"
+	test ! -e /usr/bin/vtium
+	test ! -e /usr/bin/vtium-font-helper
+	test ! -e /etc/pam.d/vtium
+	test ! -e /var/lib/vtium-debian/removed
+	for pkg in vtium vtium-terminfo; do
+		if dpkg-query -W "$pkg" 2>/dev/null; then exit 1; fi
+	done
 '
 endgroup
 ls -l "$out/debs"

@@ -17,16 +17,17 @@ set -e
 
 removed_mark=/var/lib/vtium-debian/removed
 
-# The links to vtium's units, vtium@.service and vtium-seat@.service, under
+# The links to vtium's direct mode unit and both seat mode units under
 # /etc/systemd/system, one path a line, or nothing: the template link, each
 # VT's own link, and each VT's want at boot.
 _vtium_links() {
 	local l d=/etc/systemd/system
 	for l in "$d"/autovt@.service "$d"/autovt@tty*.service \
-		"$d"/getty.target.wants/vtium@tty*.service "$d"/getty.target.wants/vtium-seat@tty*.service; do
+		"$d"/getty.target.wants/vtium@tty*.service "$d"/getty.target.wants/vtium-seat@tty*.service \
+		"$d"/getty.target.wants/vtium-seat-split@tty*.service; do
 		[ -L "$l" ] || continue
 		case $(readlink "$l") in
-		/usr/lib/systemd/system/vtium@.service | /usr/lib/systemd/system/vtium-seat@.service)
+		/usr/lib/systemd/system/vtium@.service | /usr/lib/systemd/system/vtium-seat@.service | /usr/lib/systemd/system/vtium-seat-split@.service)
 			printf '%s\n' "$l" ;;
 		esac
 	done
@@ -48,11 +49,10 @@ _vtium_left() {
 	done <<<"$(_vtium_links)"
 	left+=$getty
 	[ -n "$left" ] || return 0
-	printf '%s\n' "==> vtium is removed, but these links to vtium's units, vtium@.service and"
-	printf '%s\n' "    vtium-seat@.service, are left and point at nothing, so logind would"
-	printf '%s\n' "    start nothing on those VTs. Remove each, and enable its VT's getty at"
-	printf '%s\n' "    boot again. Where kmscon served a VT, skip that VT's add-wants line and"
-	printf '%s\n' "    link the VT to kmscon instead, as shown below:"
+	printf '%s\n' "==> vtium is removed. These links still point to its missing units."
+	printf '%s\n' "    logind would start nothing on those VTs. Remove each link and enable"
+	printf '%s\n' "    the getty for that VT at boot again. Where kmscon served a VT, skip"
+	printf '%s\n' "    that VT's add-wants line and link the VT to kmscon instead."
 	printf '%s' "$left"
 	printf '%s\n' "    The kmscon link, for a VT that kmscon served:"
 	printf '%s\n' "      sudo ln -s /usr/lib/systemd/system/kmsconvt@.service \\"

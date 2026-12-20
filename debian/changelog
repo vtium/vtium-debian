@@ -1,3 +1,12 @@
+vtium (0.1.0~alpha.17-1) trixie; urgency=medium
+
+  * Build vtium v0.1.0-alpha.17, in place of v0.1.0-alpha.13.
+  * Build with session-processes alongside split.
+  * Report the split seat unit on upgrade and removal.
+  * Update the lintian overrides for the helper and unit.
+
+ -- Aaron Bockelie <aaronsb@gmail.com>  Sun, 20 Dec 2026 17:57:31 +0000
+
 vtium (0.1.0~alpha.13-1) trixie; urgency=medium
 
   * First Debian packaging of vtium, built from the release v0.1.0-alpha.13.

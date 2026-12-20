@@ -101,7 +101,7 @@ unchanged() {
 # refused CASE MESSAGE: the last run, whose stderr is in $err, failed with
 # MESSAGE and changed nothing.
 refused() {
-	if [ "$status" = 0 ]; then
+	if [ "$bump_status" = 0 ]; then
 		fail "$1" "it passed and printed: $err"
 	elif ! grep -qF -- "$2" <<<"$err"; then
 		fail "$1" "got: $err"
@@ -112,8 +112,8 @@ refused() {
 	fi
 }
 try() {
-	status=0
-	err=$("$@" 2>&1) || status=$?
+	bump_status=0
+	err=$("$@" 2>&1) || bump_status=$?
 }
 
 # The Debian upstream version of a tag.
@@ -170,7 +170,7 @@ want_entry="vtium ($new_debian) trixie; urgency=medium
 
   * Build vtium $new, in place of $start.
 
- -- vtium-debian watcher <41898282+github-actions[bot]@users.noreply.github.com>  $VTIUM_BUMP_DATE"
+ -- vtium-debian watcher <\"41898282+github-actions[bot]\"@users.noreply.github.com>  $VTIUM_BUMP_DATE"
 [ "$(head -n 6 debian/changelog)" = "$want_entry" ] && [ -z "$(sed -n 6p debian/changelog)" ] && ok "debian/changelog starts with the entry for $new_debian" ||
 	fail "debian/changelog starts with the entry for $new_debian" "it reads: $(head -n 6 debian/changelog)"
 [ "$(tail -n +7 debian/changelog)" = "$(git show "$base:debian/changelog")" ] &&
@@ -179,7 +179,7 @@ if command -v dpkg-parsechangelog >/dev/null; then
 	[ "$(dpkg-parsechangelog -S Version)" = "$new_debian" ] && [ "$(dpkg-parsechangelog -S Distribution)" = trixie ] &&
 		ok "dpkg-parsechangelog reads $new_debian for trixie" || fail "dpkg-parsechangelog reads the new entry" "$(dpkg-parsechangelog 2>&1 | head -5)"
 fi
-grep '^| `vtium` |' README.md | grep -qF "the tag \`$new\`" &&
+grep '^| `vtium` |' README.md | grep -F "the tag \`$new\`" >/dev/null &&
 	ok "the README's table names $new" || fail "the README's table names $new" "$(grep -F '| `vtium` |' README.md)"
 [ "$(git diff --numstat -- README.md | awk '{ print $1 " " $2 }')" = "1 1" ] &&
 	ok "the bump changes one line of the README" || fail "the bump changes one line of the README" "git diff --numstat reads $(git diff --numstat -- README.md)"
@@ -190,7 +190,7 @@ changed=$(git status --porcelain | awk '{ print $2 }' | sort | tr '\n' ' ')
 # The signer of the entry follows DEBFULLNAME and DEBEMAIL.
 git reset -q --hard "$base"
 DEBFULLNAME='A Person' DEBEMAIL=person@example.com VTIUM_RELEASES_JSON=$tmp/newer.json ./bump-release >/dev/null
-sed -n 5p debian/changelog | grep -qxF " -- A Person <person@example.com>  $VTIUM_BUMP_DATE" &&
+sed -n 5p debian/changelog | grep -xF " -- A Person <person@example.com>  $VTIUM_BUMP_DATE" >/dev/null &&
 	ok "DEBFULLNAME and DEBEMAIL sign the entry" || fail "DEBFULLNAME and DEBEMAIL sign the entry" "$(sed -n 5p debian/changelog)"
 
 # Run again on the bumped tree: nothing more to do.
@@ -235,11 +235,11 @@ printf '{"message":"API rate limit exceeded"}\n' >"$tmp/object.json"
 : >"$tmp/blank.json"
 for answer in html object blank; do
 	try run "$tmp/$answer.json"
-	if [ "$status" != 0 ] && grep -qE "GitHub's API (answered with something other than a list|gave an empty answer)" <<<"$err" &&
+	if [ "$bump_status" != 0 ] && grep -qE "GitHub's API (answered with something other than a list|gave an empty answer)" <<<"$err" &&
 		[ -z "$(git status --porcelain)" ]; then
 		ok "an API answer that is not a list ($answer) fails and changes nothing"
 	else
-		fail "an API answer that is not a list ($answer) fails" "status $status: $err"
+		fail "an API answer that is not a list ($answer) fails" "status $bump_status: $err"
 	fi
 done
 

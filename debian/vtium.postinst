@@ -13,7 +13,7 @@
 # program holds, and passes by and names each VT that a display manager, a
 # greeter, a graphical session or kmscon holds. vtium console makes systemd
 # start vtium at boot on each VT it claims, through vtium@.service. Seat
-# mode, through vtium-seat@.service, is the user's choice, and the install
+# mode uses either seat unit and is the user's choice. The install
 # never turns it on. An upgrade changes no VT, so a user who gave the VTs
 # back keeps them back. Nothing here starts, stops or restarts a unit: a
 # restart hangs up every session on that VT, so the claim and a new build
@@ -50,10 +50,10 @@ _vtium_console() {
 }
 
 # The units of vtium that run now, in direct mode (vtium@ttyN.service) or
-# in seat mode (vtium-seat@ttyN.service), one name a line, or nothing.
+# in either seat mode unit, one name per line.
 _vtium_running() {
-	systemctl list-units 'vtium@*' 'vtium-seat@*' --state=running --plain --no-legend 2>/dev/null |
-		awk '$1 ~ /^vtium(-seat)?@tty[0-9]+\.service$/ { print $1 }'
+	systemctl list-units 'vtium@*' 'vtium-seat@*' 'vtium-seat-split@*' --state=running --plain --no-legend 2>/dev/null |
+		awk '$1 ~ /^vtium(-seat(-split)?)?@tty[0-9]+\.service$/ { print $1 }'
 }
 
 # The VTs whose vtium still runs the build it started with, under a heading,
@@ -67,16 +67,17 @@ _vtium_still_running() {
 	printf '      %s\n' $running
 }
 
-# The links to vtium's units, vtium@.service and vtium-seat@.service, under
+# The links to vtium's direct mode unit and both seat mode units under
 # /etc/systemd/system, one path a line, or nothing: the template link, each
 # VT's own link, and each VT's want at boot.
 _vtium_links() {
 	local l d=/etc/systemd/system
 	for l in "$d"/autovt@.service "$d"/autovt@tty*.service \
-		"$d"/getty.target.wants/vtium@tty*.service "$d"/getty.target.wants/vtium-seat@tty*.service; do
+		"$d"/getty.target.wants/vtium@tty*.service "$d"/getty.target.wants/vtium-seat@tty*.service \
+		"$d"/getty.target.wants/vtium-seat-split@tty*.service; do
 		[ -L "$l" ] || continue
 		case $(readlink "$l") in
-		/usr/lib/systemd/system/vtium@.service | /usr/lib/systemd/system/vtium-seat@.service)
+		/usr/lib/systemd/system/vtium@.service | /usr/lib/systemd/system/vtium-seat@.service | /usr/lib/systemd/system/vtium-seat-split@.service)
 			printf '%s\n' "$l" ;;
 		esac
 	done
@@ -94,7 +95,7 @@ _vtium_boot_note() {
 	local d=/etc/systemd/system n w mode list them vts=()
 	case $(readlink "$d/autovt@.service" 2>/dev/null) in
 	/usr/lib/systemd/system/vtium@.service) mode=--direct ;;
-	/usr/lib/systemd/system/vtium-seat@.service) mode=--seat ;;
+	/usr/lib/systemd/system/vtium-seat@.service | /usr/lib/systemd/system/vtium-seat-split@.service) mode=--seat ;;
 	*) return 0 ;;
 	esac
 	for n in 2 3 4 5; do
@@ -188,8 +189,8 @@ EOF
 ==> No running vtium was restarted: a restart ends every session on its VT.
     Each VT runs this build from its next start, at a reboot or when you
     restart it on purpose, from another VT or over ssh, after logging out
-    there, for VT 3:
-      sudo systemctl restart vtium@tty3.service
+    there. Use the name of the unit below in place of UNIT.
+      sudo systemctl restart UNIT
 EOF
 		_vtium_still_running
 	fi
@@ -202,8 +203,9 @@ _vtium_upgrade() {
 ==> vtium was upgraded, and no running vtium was restarted: a restart ends
     every session on its VT. Each VT runs the new build from its next start,
     at a reboot or when you restart it on purpose, from another VT or over
-    ssh, after logging out there, for VT 3:
-      sudo systemctl restart vtium@tty3.service
+    ssh, after logging out there. Use the name of the unit below in place
+    of UNIT.
+      sudo systemctl restart UNIT
 EOF
 	_vtium_still_running
 	_vtium_boot_note

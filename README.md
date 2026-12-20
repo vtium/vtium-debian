@@ -6,7 +6,7 @@ This repository is the Debian packaging of [vtium](https://github.com/vtium/vtiu
 
 | Package | What it installs | What it builds from |
 |---|---|---|
-| `vtium` | the console for a desktop or laptop, with the features `images logind gpu bidi libseat filters scroll-pan split`, the GPU path on by default, `vtium-config`, `vtium-clipboard`, the image helper, vtium's font files and the font sets in `/etc/vtium/fonts`, the same build as vtium-arch's `vtium` | a release: the tag `v0.1.0-alpha.13`, from its source archive and its vendor archive |
+| `vtium` | the console for a desktop or laptop, with the features `images logind gpu bidi libseat filters scroll-pan split session-processes`, the GPU path on by default, `vtium-config`, `vtium-clipboard`, the image and font helpers, vtium's font files and the font sets in `/etc/vtium/fonts`, the same build as vtium-arch's `vtium` | a release: the tag `v0.1.0-alpha.17`, from its source archive and its vendor archive |
 | `vtium-terminfo` | vtium's terminfo entry `xterm-vtium` and its alias `vtium`, which `vtium` depends on, and which a machine that reaches a vtium console over ssh installs alone | the same release |
 
 The packages are built for amd64. vtium-arch's other recipes, the smallest console (minspec), the builds from vtium's `main` and `vtium-fonts`, have no Debian package yet.
@@ -24,17 +24,19 @@ An apt repository, with a key that signs it, comes later.
 
 `vtium` recommends Mesa's EGL and GBM libraries, which the GPU path opens when it starts, and `libpam-systemd`, which seat mode's session needs. Without the Mesa libraries vtium draws on the CPU.
 
+With Linux 6.12 or later, Landlock ABI 6 and the accounts `vtium` and `vtium-session`, vtium runs each console in its own process. Otherwise it runs as one root process and logs the reason.
+
 ## What the package does to your VTs
 
 The package does to your VTs what vtium-arch's console packages do, and [vtium-arch's README](https://github.com/vtium/vtium-arch#what-a-console-package-does-to-your-vts) and vtium's [install guide](https://github.com/vtium/vtium/blob/main/docs/install.md#what-the-install-does-to-your-vts) describe it. In short:
 
 - A first install creates the accounts `vtium`, `vtium-session` and `vtium-image` with `systemd-sysusers`, then runs `vtium console enable --direct --all`, which gives vtium every VT that no display manager, greeter, graphical session or kmscon holds. systemd starts vtium on those VTs from the next boot; the install starts nothing now.
 - `vtium console` refuses on a machine not booted with systemd, such as a chroot or a container, and while kmscon holds the template link `autovt@.service`. The install then succeeds all the same, and its message gives the reason and the command to run once the reason is gone, `sudo vtium console enable --direct --all`.
-- An upgrade changes no VT and restarts no vtium, because a restart ends every session on its VT. Its message names each vtium that still runs the old build.
+- An upgrade changes no VT and restarts no vtium, because a restart ends every session on its VT. Its message names each vtium that still runs the old build, including `vtium-seat-split@ttyN.service` in seat mode with the privilege split.
 - An upgrade runs `vtium-config activate-shipped`, which activates the resources the new version ships and the one before did not, such as a new shader. It changes `/etc/vtium/batch.conf` only when that file exists, keeps the earlier file as `/etc/vtium/batch.conf.bak`, and leaves a resource you deactivated inactive.
 - `apt remove vtium` first runs `vtium console disable --all`, which gives back the template link and the gettys the claim took, and stops nothing. The message at its end names each link to vtium's units that is left, with the commands that remove it. Installing vtium again after a removal claims the free VTs as a first install does.
 
-Seat mode, `sudo vtium console enable --seat --all`, is your choice; `vtium console enable` with no mode changes nothing and says which mode fits your machine. The package ships vtium's own PAM file for seat mode, `/etc/pam.d/vtium`, unchanged: it names only `pam_env`, `pam_permit`, `pam_deny`, `pam_unix` and `pam_systemd`, which Debian has, and includes no stack of another distribution.
+To use seat mode, run `sudo vtium console enable --seat --all`. With no mode, `vtium console enable` changes nothing and says which mode fits your machine. The package ships vtium's own PAM file for seat mode, `/etc/pam.d/vtium`. It uses `pam_systemd` for logind or `pam_elogind` for elogind.
 
 ## How the packages build
 
@@ -48,7 +50,7 @@ The build needs no network. `prepare-source` lays out the tree first, from the f
 ci/build-deb /tmp/vtium-debian-out
 ```
 
-It lays out the tree, builds an image with the build dependencies, builds the packages in it with the container's network turned off, runs lintian, and installs the packages in a fresh `debian:trixie` container, where it runs `vtium --version` and `vtium check-config` and removes and purges them again. The packages land in `OUT/debs`.
+It lays out the tree, builds an image with the build dependencies, builds the packages in it with the container's network turned off, runs lintian, and installs the packages in a fresh `debian:trixie` container. There `ci/check-runtime` checks the version, features, helpers, seat unit, PAM file, configuration, terminfo and service accounts with no compiler installed. The build then removes and purges the packages and checks what remains. The packages land in `OUT/debs`.
 
 To build on a Debian 13 machine of your own instead, enable trixie-backports, then:
 
@@ -74,9 +76,12 @@ The watcher needs the secret `BUMP_PAT`: a fine-grained token whose resource own
 
 ```sh
 ./test-bump-release
+./test-seat-split
 ```
 
-It tests `bump-release` in a scratch clone with stand-in answers from GitHub, and needs git, jq and dpkg.
+`test-seat-split` gives the maintainer scripts a stand-in for systemd and checks the upgrade and removal messages for a running seat with the privilege split. It leaves your VTs alone.
+
+`test-bump-release` tests `bump-release` in a scratch clone with stand-in answers from GitHub, and needs git, jq and dpkg.
 
 ## License
 
