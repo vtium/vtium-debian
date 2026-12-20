@@ -101,6 +101,23 @@ The second command needs trusted build and test directories. It checks the run I
 
 Run `./test-prepare-download` to check a missing pass, a stale run ID, a changed package, and a mismatched manifest without booting a guest.
 
+### Protect a graphical login
+
+After `ci/test-native` passes, keep its trusted result directory and the original cloud image in place. The optional LightDM test starts from a fresh overlay of the seed disk. It uses a cache of Debian 13 amd64 packages for the graphical desktop. Use an empty directory for that cache. Only the Docker command below needs networking.
+
+```sh
+mkdir "$out/cache"
+docker run --rm -v "$out/cache:/out" debian:trixie sh -ec '
+    apt-get update
+    apt-get install --download-only --no-install-recommends -y \
+        lightdm lightdm-gtk-greeter xserver-xorg-core xserver-xorg-input-libinput \
+        x11-xserver-utils xauth dbus-x11 fonts-dejavu-core xkb-data
+    cp /var/cache/apt/archives/*.deb /out'
+ci/test-lightdm "$VTIUM" "$out/guests" "$out/cache" "$out/desktop"
+```
+
+The cache must match the Debian packages available when the seed boot ran. The guest uses apt offline. A missing dependency stops the test. The driver records the dependency hashes in `desktop/dependencies`. The active LightDM login must keep VT 1 through installation and removal. After reboot the login must own VT 1 and vtium must be active on VT 3. The test checks the display manager process and login session within each boot. A successful run writes the original guest run ID in `desktop/passed`.
+
 ## License
 
 The files in this repository are under the MIT license, as vtium is.

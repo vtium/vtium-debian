@@ -1,0 +1,51 @@
+#!/bin/bash
+test "${VTIUM_TEST_GUEST-}" = 1 && test -r /run/a18/phase && test -e /dev/disk/by-label/T3PKG || exit 2
+exec >/dev/ttyS1 2>&1
+set -eEuo pipefail
+trap 'echo A18-FAIL' ERR
+cd /run/a18
+export LC_ALL=C.UTF-8
+phase=$(cat phase)
+echo "Testing LightDM on $phase"
+greeter() {
+    local s
+    for s in $(loginctl list-sessions --no-legend | awk '{print $1}'); do
+        if [ "$(loginctl show-session "$s" -p Class --value)" = greeter ]; then
+            echo "$s"
+            return 0
+        fi
+    done
+    return 1
+}
+for _ in {1..45}; do if greeter >/dev/null; then break; fi; sleep 1; done
+systemctl status lightdm --no-pager
+loginctl list-sessions
+s=$(greeter)
+loginctl show-session "$s" -p Active -p VTNr -p Leader -p Class -p Type
+vt=$(loginctl show-session "$s" -p VTNr --value)
+test "$vt" = 1
+pid=$(systemctl show lightdm -p MainPID --value)
+test "$pid" -gt 1
+test "$(loginctl show-session "$s" -p Active --value)" = yes
+echo "before $phase lightdm=$pid greeter=$s tty=$vt"
+if [ "$phase" = install ]; then
+    sha256sum --strict -c SHA256SUMS
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends /run/a18/*.deb
+elif [ "$phase" = remove ]; then
+    DEBIAN_FRONTEND=noninteractive apt-get purge -y vtium vtium-terminfo
+    if command -v vtium; then false; fi
+fi
+if [ "$phase" != remove ]; then
+    vtium console status
+    systemctl is-enabled vtium@tty3.service
+    test "$(systemctl is-enabled "vtium@tty$vt.service" || true)" = disabled
+    test "$(systemctl is-active "vtium@tty$vt.service" || true)" = inactive
+    if [ "$phase" = reboot ]; then systemctl is-active vtium@tty3.service; fi
+fi
+test "$(greeter)" = "$s"
+test "$(loginctl show-session "$s" -p Active --value)" = yes
+test "$(loginctl show-session "$s" -p VTNr --value)" = "$vt"
+test "$(systemctl show lightdm -p MainPID --value)" = "$pid"
+echo "after $phase lightdm=$pid greeter=$s tty=$vt"
+echo A18-PASS
+systemctl poweroff

@@ -1,0 +1,13 @@
+test "${VTIUM_TEST_GUEST-}" = 1 && test -r /run/a18/phase && test -e /dev/disk/by-label/T3PKG || exit 2
+exec >/dev/ttyS1 2>&1
+set -euo pipefail
+trap 'echo A18-FAIL' ERR
+export DEBIAN_FRONTEND=noninteractive
+cp /run/a18/*.deb /var/cache/apt/archives/
+apt-get --no-download -y --no-install-recommends install lightdm lightdm-gtk-greeter xserver-xorg-core xserver-xorg-input-libinput x11-xserver-utils xauth dbus-x11 fonts-dejavu-core xkb-data
+mkdir -p /etc/lightdm/lightdm.conf.d
+printf '[LightDM]\nminimum-vt=1\n[Seat:*]\ngreeter-session=lightdm-gtk-greeter\n' >/etc/lightdm/lightdm.conf.d/55-guest.conf
+systemctl enable lightdm.service
+systemctl set-default graphical.target
+echo A18-PASS
+systemctl poweroff
