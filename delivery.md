@@ -2,7 +2,7 @@
 
 The [candidate workflow](.github/workflows/candidate.yml) runs on a manual request from `main`. The maintainer checks its packages in local virtual machines. A second [workflow](.github/workflows/draft.yml) can create a draft after the review. Neither workflow publishes a release.
 
-The draft waits for the maintainer to pin the production OpenPGP **public** keyring at `ci/release.gpg` in a reviewed commit. The repository does not yet carry this keyring. Never use the disposable keys from the repository tests for a download. Enable immutable releases and protect the packaging tags before the first draft. Keep release credentials out of test jobs.
+The draft workflow checks signatures with the [public release key](ci/release.gpg). Verify its full fingerprint `4111C82BF418862DA67D0FDCF2011DB95923FD48` against an independent record from the maintainer. Never use the disposable keys from the repository tests for a download. Enable immutable releases and protect the packaging tags before the first draft. Keep release credentials out of test jobs.
 
 ## Choose a suite
 
