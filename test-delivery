@@ -1,0 +1,146 @@
+#!/bin/bash
+# Exercise the approval and draft boundary with disposable keys. No network.
+set -euo pipefail
+cd "$(dirname "$(readlink -f "$0")")"
+top=$PWD
+if grep -Eq '^[[:space:]]*(run:[[:space:]]*)?ci/publish-release' .github/workflows/build.yml; then
+    echo "The build workflow still invokes the release publisher" >&2
+    exit 1
+fi
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+export GNUPGHOME=$tmp/keyring GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.org
+export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.org
+mkdir -m700 "$GNUPGHOME"
+ssh-keygen -q -t ed25519 -N '' -f "$tmp/key"
+gpg --batch --passphrase '' --quick-generate-key 'release trial' ed25519 sign 1d
+cp -R ci "$tmp/"
+cd "$tmp"
+if [[ -d $top/vtium ]]; then
+    cp -R "$top/vtium" .
+    export GITHUB_REPOSITORY=vtium/vtium-arch
+    signer=vtium/allowed_signers
+else
+    cp -R "$top/debian" "$top/sources.tsv" .
+    export GITHUB_REPOSITORY=vtium/vtium-debian
+    signer=ci/allowed_signers
+fi
+echo "test namespaces=\"git\" $(cat key.pub)" >"$signer"
+gpg --export >ci/release.gpg
+# Replace only the seven boots. Keep the real driver pin and the release checks.
+sed -n '/^driver=/p' ci/test-native >pin
+{
+    echo '#!/bin/bash'
+    cat pin
+    # shellcheck disable=SC2016
+    echo 'cp -R result "$6"'
+} >ci/test-native
+git init -qb main
+git config gpg.format ssh
+git config user.signingkey "$tmp/key"
+git add ci "$signer"
+git commit -qS -m 'test recipe'
+GITHUB_SHA=$(git rev-parse HEAD)
+export GITHUB_SHA GITHUB_REF=refs/heads/main GITHUB_EVENT_NAME=workflow_dispatch
+export GITHUB_RUN_ID=123 GITHUB_RUN_ATTEMPT=1
+mkdir bin
+export FIXTURE="$tmp" PATH="$tmp/bin:$PATH"
+cat >bin/gh <<'GH'
+#!/bin/bash
+set -eu
+case "$*" in
+    'api repos/'*'/actions/runs/123')
+        cat run.json ;;
+    'run download 123 '*)
+        while [[ $1 != -D ]]; do shift; done
+        cp candidate/* "$2/" ;;
+    'attestation verify '*)
+        test ! -f untrusted ;;
+    'api --paginate repos/'*'/releases?per_page=100')
+        cat "$FIXTURE/releases.json" ;;
+    'release create '*)
+        [[ $* == *' --draft '* && $* == *' --verify-tag '* ]] || exit 1
+        echo "create" >>"$FIXTURE/writes"
+        cp "$FIXTURE/expected.json" "$FIXTURE/releases.json" ;;
+    *) echo "unexpected gh request: $*" >&2; exit 1 ;;
+esac
+GH
+chmod +x bin/gh
+# shellcheck source=ci/target
+source ci/target
+mkdir -p "$pairdir" candidate result/new result/old result/{clean/{install,login},upgrade/{old,live,login,remove,getty}}
+for pkg in "${native_files[@]}"; do printf '%s\n' "$pkg" >"$pairdir/$pkg"; done
+(cd "$pairdir"; sha256sum "${native_files[@]}") >"$checksums"
+cp "$pairdir"/"${native_files[0]}" "$pairdir"/"${native_files[1]}" result/new/
+LC_ALL=C sort "$checksums" >result/new/SHA256SUMS
+run=0123456789abcdef0123456789abcdef
+echo "$run" >result/passed
+{ echo "$run"; echo "$os old $version"; echo 'private-image'; cat ci/native/image.sha256; } >result/run
+echo previous >result/old/SHA256SUMS
+for dir in result/{clean,upgrade}/*; do echo "$run" >"$dir/events.log"; done
+jq -n --arg sha "$GITHUB_SHA" '{path:".github/workflows/candidate.yml",event:"workflow_dispatch",head_branch:"main",head_sha:$sha,run_attempt:1,conclusion:"success"}' > run.json
+ci/delivery gather 0123456789abcdef0123456789abcdef01234567 candidate
+echo '[]' > releases.json
+reject() {
+    if "$@" >test-output 2>&1; then echo "unexpected success: $*" >&2; exit 1; fi
+    test ! -f writes
+}
+# No trust in a run number alone, or in locally changed bytes.
+touch untrusted
+reject ci/delivery download 123 download1
+mv untrusted rejected
+sed -i 's/success/failure/' run.json
+reject ci/delivery download 123 download2
+sed -i 's/failure/success/' run.json
+cp candidate/"${files[0]}" copy
+echo corrupted >candidate/"${files[0]}"
+reject ci/delivery download 123 download3
+mv copy candidate/"${files[0]}"
+ci/delivery download 123 approved
+cp result/passed saved
+echo stale >result/passed
+reject ci/delivery review 123 clone image old previous test-1
+mv saved result/passed
+cp result/run saved
+echo wrong >>result/run
+reject ci/delivery review 123 clone image old previous test-2
+mv saved result/run
+mv result/clean/login/events.log saved
+reject ci/delivery review 123 clone image old previous test-3
+mv saved result/clean/login/events.log
+ci/delivery review 123 clone image old previous test-4
+mv test-4/review review
+reject ci/delivery approve review
+for f in "${sign[@]}"; do gpg --batch --detach-sign "review/$f"; done
+cp "review/${sign[0]}.sig" copy
+echo wrong >"review/${sign[0]}.sig"
+reject ci/delivery approve review
+mv copy "review/${sign[0]}.sig"
+ci/delivery approve review >message
+reject ci/delivery assemble missing-tag
+ssh-keygen -q -t ed25519 -N '' -f "$tmp/other-signer"
+git -c user.signingkey="$tmp/other-signer" tag -s -F message "$tag"
+reject ci/delivery assemble unapproved
+git tag -d "$tag"
+jq -cS '.delivery.guest.images="stale"' message >bad-message
+git tag -s -F bad-message "$tag"
+reject ci/delivery assemble wrong-images
+git tag -d "$tag"
+git tag -s -F message "$tag"
+sed -i 's/"run_attempt": 1/"run_attempt": 2/' run.json
+reject ci/delivery assemble staged1
+sed -i 's/"run_attempt": 2/"run_attempt": 1/' run.json
+ci/delivery assemble staged
+cp staged/SHA256SUMS copy
+echo invalid >>staged/SHA256SUMS
+reject ci/publish-release staged
+mv copy staged/SHA256SUMS
+jq -n --arg tag "$tag" '[{tag_name:$tag,assets:[]}]' >releases.json
+reject ci/publish-release staged
+echo '[]' >releases.json
+(cd staged && sha256sum -- *) | jq -Rn --arg tag "$tag" '[{tag_name:$tag,assets:[inputs|split("  ")|{name:.[1],digest:("sha256:"+.[0])}]}]' >expected.json
+ci/publish-release staged
+ci/publish-release staged
+test "$(cat writes)" = create
+echo "Verified $tag, created one mock draft and refused changed inputs."

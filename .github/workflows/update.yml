@@ -3,8 +3,8 @@ name: watch vtium's releases
 # The watcher. When vtium publishes a release newer than the one the
 # packaging builds, pre-releases included, it moves the packaging to that
 # release in one pull request (./bump-release). The watcher queues the pull
-# request to merge once build.yml's gate passes. build.yml then publishes the
-# packages from main.
+# request to merge once build.yml's gate passes. The maintainer requests a candidate
+# build and reviews the guest results before staging a release.
 on:
   schedule:
     - cron: '41 5 * * *'

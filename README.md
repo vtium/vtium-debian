@@ -1,6 +1,6 @@
 # VTium for Debian
 
-This repository is the Debian packaging of [vtium](https://github.com/vtium/vtium), a terminal for the Linux console that draws through KMS/DRM. It builds `.deb` files for Debian 13 (trixie) and later from each vtium release, the same way [vtium-arch](https://github.com/vtium/vtium-arch) builds vtium's Arch Linux packages. Debian 13 is the first release whose kernel, Linux 6.12, meets vtium's kernel floor. The release workflow attaches the packages and `SHA256SUMS` to a release of this repository. [Testing a signed APT repository](apt.md) explains how to check the packages before publication.
+This repository is the Debian packaging of [vtium](https://github.com/vtium/vtium), a terminal for the Linux console that draws through KMS/DRM. It builds `.deb` files for Debian 13 (trixie) and later from each vtium release, the same way [vtium-arch](https://github.com/vtium/vtium-arch) builds vtium's Arch Linux packages. Debian 13 is the first release whose kernel, Linux 6.12, meets vtium's kernel floor. The [release procedure](delivery.md) checks all packages before staging a draft. [Testing a signed APT repository](apt.md) explains how to check the packages before publication.
 
 ## The packages
 
@@ -13,10 +13,10 @@ The packages are built for amd64. vtium-arch's other recipes, the smallest conso
 
 ## Installing
 
-When a [release](https://github.com/vtium/vtium-debian/releases) offers both packages, download the matching `.deb` files and `SHA256SUMS` to an empty directory. Check the downloads before installing them. APT also installs their dependencies.
+When a [release](https://github.com/vtium/vtium-debian/releases) offers both packages, download the matching `.deb` files, `SHA256SUMS`, and `SHA256SUMS.sig` to an empty directory. Verify the [release signatures and attestations](delivery.md#stage-and-verify) before installing them. APT also installs their dependencies.
 
 ```sh
-sha256sum --check --ignore-missing SHA256SUMS &&
+sha256sum --check --strict SHA256SUMS &&
     sudo apt install ./vtium-terminfo_*_all.deb ./vtium_*_amd64.deb
 ```
 
@@ -68,7 +68,7 @@ dpkg-buildpackage -b -uc -us
 
 The watcher, `.github/workflows/update.yml`, looks for a new vtium release every day, when it is run by hand, and at once when vtium sends this repository a `repository_dispatch` event of type `vtium-release`. When vtium has published a release newer than the one the packaging builds, pre-releases included, `./bump-release` moves `sources.tsv` to that release's files, with the SHA-256 values from the release's `SHA256SUMS`, adds an entry for the new version to `debian/changelog`, and rewrites the tag in the table above. The watcher checks the build provenance attestation of each new file, then opens a pull request from the branch `bump/vtium-release` and queues it to merge.
 
-The build, `.github/workflows/build.yml`, runs `ci/build-deb` and the tests for each pull request, each push to main and by hand. Its check `gate`, which main's branch rule can require, lets the pull request merge. On main, its job `publish` attaches the two `.deb` files and `SHA256SUMS` to a release of this repository named for vtium's tag, a pre-release when vtium's is, unless that release already holds the packages of that version.
+The build, `.github/workflows/build.yml`, runs `ci/build-deb` and the tests for each pull request, each push to main and by hand. Its check `gate`, which main's branch rule can require, lets the pull request merge. The separate [candidate and draft workflows](delivery.md) use a signed approval after the tests in two booted guests.
 
 The watcher needs the secret `BUMP_PAT`: a fine-grained token whose resource owner is the vtium organization, with Contents and Pull requests set to read and write on this repository. A pull request opened with the workflow's own `GITHUB_TOKEN` starts no workflow, so nothing would build it, and the watcher stops when `BUMP_PAT` is unset. To hold a bump for review, add an empty file `ci/.no-auto-merge`: the watcher still opens the pull request, which then waits for the maintainer.
 

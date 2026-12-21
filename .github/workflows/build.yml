@@ -11,9 +11,7 @@ on:
   workflow_dispatch:
 
 # A newer push to a pull request cancels the build of the older one. Runs on
-# main never cancel each other. The job publish compares the packaging's
-# version with the releases, so a run on main that GitHub dropped, or whose
-# gate failed, leaves nothing unpublished once a later run on main passes.
+# main never cancel each other. Candidate builds and drafts run separately.
 concurrency:
   group: build-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
@@ -89,7 +87,7 @@ jobs:
 
       - name: shellcheck
         run: |
-          shellcheck bump-release test-bump-release test-seat-split prepare-source ci/build-deb ci/check-runtime ci/test-apt ci/stage-apt ci/publish-release \
+          shellcheck bump-release test-bump-release test-seat-split prepare-source ci/build-deb ci/check-runtime ci/test-apt ci/stage-apt \
             debian/vtium.postinst debian/vtium.prerm debian/vtium.postrm
           shellcheck -s sh debian/cache-pinned
 
@@ -107,32 +105,11 @@ jobs:
           echo "build=${{ needs.build.result }} check=${{ needs.check.result }}"
           test "${{ needs.build.result }}" = success
           test "${{ needs.check.result }}" = success
-
-  # On main, after the gate, ci/publish-release attaches the packages this
-  # run built, and their SHA256SUMS, to a release of this repository named
-  # for the vtium release they build from, unless that release already holds
-  # the packages of this version. One run publishes at a time. An apt
-  # repository, signed with a key of its own, comes later.
-  publish:
-    needs: gate
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    concurrency:
-      group: publish-release
-      cancel-in-progress: false
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: debs
-          path: ${{ runner.temp }}/debs
-
-      - name: Publish the packages
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: ci/publish-release "$RUNNER_TEMP/debs"
+      - name: Check binary approval and draft handling without credentials
+        run: |
+          shellcheck -x ci/target ci/delivery ci/build-candidate ci/publish-release test-delivery
+          ./test-prepare-download
+          ./test-delivery

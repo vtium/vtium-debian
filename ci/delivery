@@ -1,0 +1,160 @@
+#!/bin/bash
+# Work in the root of the packager's checkout. See delivery.md.
+set -euo pipefail
+export LC_ALL=C
+# shellcheck source=ci/target
+source ci/target
+commit=$(git rev-parse HEAD)
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+die() { echo "delivery: $*" >&2; exit 1; }
+hash() { sha256sum <"$1" | cut -c1-64; }
+regular() { [[ -f $1 && ! -L $1 && -s $1 ]] || die "missing regular file $1"; }
+
+# Recompute the whole file list. Never feed filenames from an artifact to a tool.
+pair() {
+    local dir=$1 f
+    for f in "${files[@]}" SHA256SUMS; do regular "$dir/$f"; done
+    (cd "$dir"; sha256sum -- "${files[@]}" | sort) | cmp - "$dir/SHA256SUMS"
+}
+
+build_record() {
+    [[ $1 =~ ^[0-9a-f]{40}$ && $2 =~ ^[1-9][0-9]*$ && $3 =~ ^[1-9][0-9]*$ ]] || die 'invalid build identity'
+    local packages=$work/packages i
+    for i in 0 1; do
+        jq -n --arg native "${native_files[i]}" --arg asset "${files[i]}" --arg sha256 "$(hash "$4/${files[i]}")" \
+            '{$native,$asset,$sha256}'
+    done >"$packages"
+    jq -nS --slurpfile packages "$packages" --arg repository "$repo" --arg recipe "$commit" --arg tag "$tag" \
+        --arg target "$target" --arg version "$version" --arg upstream "$upstream" \
+        --arg source "$1" --arg run "$2" --arg attempt "$3" --arg manifest "$(hash "$4/SHA256SUMS")" \
+        '{$repository,$recipe,$tag,$target,$version,$upstream,$source,$run,$attempt,$manifest,$packages}'
+}
+
+gather() {
+    [[ $GITHUB_SHA == "$commit" && $GITHUB_REPOSITORY == "$repo" ]] || die 'wrong checkout'
+    local i
+    for i in 0 1; do
+        cp -- "$pairdir/${native_files[i]}" "$2/${files[i]}"
+    done
+    (cd "$2"; for i in 0 1; do
+        printf '%s  %s\n' "$(hash "${files[i]}")" "${native_files[i]}"
+    done | sort) | cmp - <(sort "$checksums")
+    (cd "$2"; sha256sum -- "${files[@]}" | sort) >"$2/SHA256SUMS"
+    pair "$2"
+    build_record "$1" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$2" >"$2/build.json"
+}
+
+# Only a successful dispatch on main at this exact commit is eligible.
+download() {
+    local run=$1 dir=$2 attempt f
+    [[ $run =~ ^[1-9][0-9]*$ ]] || die 'invalid candidate run'
+    attempt=$(gh api "repos/$repo/actions/runs/$run" | jq -er --arg sha "$commit" '
+        select(.path==".github/workflows/candidate.yml" and .event=="workflow_dispatch" and
+               .head_branch=="main" and .head_sha==$sha and .conclusion=="success") | .run_attempt')
+    [[ $attempt =~ ^[1-9][0-9]*$ ]] || die 'invalid attempt'
+    mkdir -m700 -- "$dir"
+    gh run download "$run" -R "$repo" -n "candidate-$attempt" -D "$dir"
+    pair "$dir"
+    regular "$dir/build.json"
+    build_record "$(jq -er .source "$dir/build.json")" "$run" "$attempt" "$dir" | cmp - "$dir/build.json"
+    for f in "${files[@]}" SHA256SUMS build.json; do
+        gh attestation verify "$dir/$f" --repo "$repo" --signer-workflow "$repo/.github/workflows/candidate.yml" \
+            --source-ref refs/heads/main --source-digest "$commit" --deny-self-hosted-runners >&2
+    done
+}
+
+# The local review command runs the pinned seven boots first. Only their
+# hashes and the fresh run ID leave the test machine.
+receipt() {
+    local candidate=$1 result=$2 old=$3 out=$4 id
+    local -a logs=(clean/{install,login}/events.log upgrade/{old,live,login,remove,getty}/events.log)
+    pair "$candidate"
+    [[ $old != "$version" && $old =~ ^[a-zA-Z0-9.~_-]+$ ]] || die 'invalid previous version'
+    id=$(head -1 "$result/run")
+    [[ $id =~ ^[a-f0-9]{32}$ ]] || die 'invalid run ID'
+    printf '%s\n' "$id" | cmp - "$result/passed"
+    sed -n '2p' "$result/run" | grep -Fx "$os $old $version" >/dev/null
+    tail -n +4 "$result/run" | cmp - ci/native/image.sha256
+    local i
+    for i in 0 1; do
+        cmp "$candidate/${files[i]}" "$result/new/${native_files[i]}"
+    done
+    (cd "$result/new"; sha256sum -- "${native_files[@]}" | sort) | cmp - "$result/new/SHA256SUMS"
+    regular "$result/old/SHA256SUMS"
+    (cd "$result"; for log in "${logs[@]}"; do regular "$log"; done; sha256sum -- "${logs[@]}") >"$work/logs"
+    mkdir -m700 -- "$out"
+    cp "$candidate/${files[0]}" "$candidate/${files[1]}" "$candidate/SHA256SUMS" "$out/"
+    jq -nS --slurpfile build "$candidate/build.json" --arg id "$id" --arg driver "$driver" \
+        --arg old "$old" --arg previous "$(hash "$result/old/SHA256SUMS")" \
+        --arg images "$(hash ci/native/image.sha256)" --arg logs "$(hash "$work/logs")" \
+        '{build:$build[0],guest:{$id,$driver,$old,$previous,$images,$logs}}' >"$out/delivery.json"
+}
+
+review() {
+    local dir i
+    git diff --quiet HEAD -- ci || die 'test the committed driver and adapter'
+    dir=$(realpath -m -- "$6")
+    mkdir -m700 -- "$dir"
+    download "$1" "$dir/candidate"
+    mkdir -p "$dir/$pairdir"
+    for i in 0 1; do
+        cp "$dir/candidate/${files[i]}" "$dir/$pairdir/${native_files[i]}"
+    done
+    (cd "$dir/$pairdir"; sha256sum -- "${native_files[@]}") >"$dir/$checksums"
+    ci/test-native "$2" "$3" "$4" "$5" "$dir/build" "$dir/guest"
+    receipt "$dir/candidate" "$dir/guest" "$4" "$dir/review"
+    echo "Inspect $dir/review and the guest evidence before signing anything."
+}
+
+# Read only the reviewed production public keyring in this commit. Trial
+# keyrings and local GnuPG preferences never enter a release.
+approve() {
+    local dir=$1 f
+    git show HEAD:ci/release.gpg | cmp - ci/release.gpg
+    regular ci/release.gpg
+    pair "$dir"
+    [[ $(jq -er .build.manifest "$dir/delivery.json") == "$(hash "$dir/SHA256SUMS")" ]] || die 'wrong manifest'
+    mkdir -m700 "$work/keyring"
+    echo '{}' >"$work/signatures"
+    for f in "${sign[@]}"; do
+        regular "$dir/$f.sig"
+        gpgv --homedir "$work/keyring" --keyring "$PWD/ci/release.gpg" "$dir/$f.sig" "$dir/$f"
+        jq --arg f "$f" --arg sig "$(base64 -w0 "$dir/$f.sig")" '.[$f]=$sig' "$work/signatures" >"$work/next"
+        mv "$work/next" "$work/signatures"
+    done
+    jq -cS --slurpfile signatures "$work/signatures" '{delivery:., signatures:$signatures[0]}' "$dir/delivery.json"
+}
+
+assemble() {
+    local out=$1 approval=$work/approval ref=refs/tags/$tag f
+    git cat-file tag "$ref" >"$work/tag"
+    grep -Fx -- '-----BEGIN SSH SIGNATURE-----' "$work/tag" >/dev/null
+    git -c gpg.ssh.allowedSignersFile="$PWD/$allowed" -c gpg.minTrustLevel=fully verify-tag "$ref"
+    [[ $(git rev-parse "$ref^{commit}") == "$commit" ]] || die 'tag does not approve this commit'
+    sed -n '3p' "$work/tag" | grep -Fx "tag $tag" >/dev/null
+    git for-each-ref --format='%(contents:subject)' "$ref" >"$approval"
+    download "$(jq -er .delivery.build.run "$approval")" "$out"
+    jq -e --slurpfile build "$out/build.json" --arg driver "$driver" --arg images "$(hash ci/native/image.sha256)" '
+        .delivery.build==$build[0] and (.delivery.guest |
+        .driver==$driver and .images==$images and (.id|test("^[0-9a-f]{32}$")) and
+        (.logs|test("^[0-9a-f]{64}$")) and (.previous|test("^[0-9a-f]{64}$")) and
+        (.old|test("^[a-zA-Z0-9.~_-]+$")) and .old!=$build[0].version)' "$approval" >/dev/null
+    jq -S .delivery "$approval" >"$out/delivery.json"
+    for f in "${sign[@]}"; do
+        jq -er --arg f "$f" '.signatures[$f]' "$approval" | base64 -d >"$out/$f.sig"
+    done
+    approve "$out" | cmp - "$approval"
+    (cd "$out"; find . -mindepth 1 -maxdepth 1 -printf '%f\n' | sort) |
+        cmp - <(printf '%s\n' "${files[@]}" SHA256SUMS build.json delivery.json "${sign[@]/%/.sig}" | sort)
+}
+
+case "$1:$#" in
+    gather:3) gather "$2" "$3" ;;
+    download:3) download "$2" "$3" ;;
+    review:7) shift; review "$@" ;;
+    approve:2) approve "$2" ;;
+    assemble:2) assemble "$2" ;;
+    tag:1) echo "$tag" ;;
+    *) die 'see delivery.md for usage' ;;
+esac
