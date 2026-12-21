@@ -4,6 +4,12 @@ The [candidate workflow](.github/workflows/candidate.yml) runs on a manual reque
 
 The draft waits for the maintainer to pin the production OpenPGP **public** keyring at `ci/release.gpg` in a reviewed commit. The repository does not yet carry this keyring. Never use the disposable keys from the repository tests for a download. Enable immutable releases and protect the packaging tags before the first draft. Keep release credentials out of test jobs.
 
+## Choose a suite
+
+Select the same suite in both workflows and the review shell. For Debian 13 use `export VTIUM_SUITE=trixie`. For Ubuntu 24.04 use `export VTIUM_SUITE=noble`, and for Ubuntu 26.04 use `export VTIUM_SUITE=resolute`. The default is trixie. The [Ubuntu trial](ubuntu.md) describes the kernel requirements and guest images.
+
+Each suite has its own packaging tag, image pin, and version. Use the previous build for that suite, including the Ubuntu revision suffix when present. Tildes in Debian and Ubuntu file names become hyphens on GitHub. The manifest keeps both names.
+
 ## Build and test
 
 1. Review the recipe and CI changes on `main`. Start `candidate.yml` there. Check the build log for the upstream signed tag and release verification. The builder checks the package pair in containers. A separate job attests the two archives, `SHA256SUMS`, and `build.json`. The candidate is a temporary Actions artifact. Discard it if a step fails. Rerun the whole workflow for a new attempt.

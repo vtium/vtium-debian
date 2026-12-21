@@ -29,13 +29,11 @@ fi
 echo "test namespaces=\"git\" $(cat key.pub)" >"$signer"
 gpg --export >ci/release.gpg
 # Replace only the seven boots. Keep the real driver pin and the release checks.
-sed -n '/^driver=/p' ci/test-native >pin
-{
-    echo '#!/bin/bash'
-    cat pin
-    # shellcheck disable=SC2016
-    echo 'cp -R result "$6"'
-} >ci/test-native
+cat >ci/test-native <<'DRIVER'
+#!/bin/bash
+[[ $7 == ${VTIUM_SUITE:-trixie} ]] || exit 1
+cp -R result "$6"
+DRIVER
 git init -qb main
 git config gpg.format ssh
 git config user.signingkey "$tmp/key"
@@ -69,6 +67,12 @@ GH
 chmod +x bin/gh
 # shellcheck source=ci/target
 source ci/target
+case "${VTIUM_SUITE:-trixie}" in
+    trixie) [[ $target == debian-trixie-amd64 && $image_pin == ci/native/image.sha256 ]] ;;
+    noble) [[ $target == ubuntu-noble-amd64 && $version == *~ubuntu24.04 && $image_pin == ci/native/noble.sha256 ]] ;;
+    resolute) [[ $target == ubuntu-resolute-amd64 && $version == *~ubuntu26.04 && $image_pin == ci/native/resolute.sha256 ]] ;;
+esac
+[[ $tag == "$target-$upstream-"* && $tag != *~* && ${files[*]} != *~* ]]
 mkdir -p "$pairdir" candidate result/new result/old result/{clean/{install,login},upgrade/{old,live,login,remove,getty}}
 for pkg in "${native_files[@]}"; do printf '%s\n' "$pkg" >"$pairdir/$pkg"; done
 (cd "$pairdir"; sha256sum "${native_files[@]}") >"$checksums"
@@ -76,7 +80,7 @@ cp "$pairdir"/"${native_files[0]}" "$pairdir"/"${native_files[1]}" result/new/
 LC_ALL=C sort "$checksums" >result/new/SHA256SUMS
 run=0123456789abcdef0123456789abcdef
 echo "$run" >result/passed
-{ echo "$run"; echo "$os old $version"; echo 'private-image'; cat ci/native/image.sha256; } >result/run
+{ echo "$run"; echo "$os old $version"; echo 'private-image'; cat "$image_pin"; } >result/run
 echo previous >result/old/SHA256SUMS
 for dir in result/{clean,upgrade}/*; do echo "$run" >"$dir/events.log"; done
 jq -n --arg sha "$GITHUB_SHA" '{path:".github/workflows/candidate.yml",event:"workflow_dispatch",head_branch:"main",head_sha:$sha,run_attempt:1,conclusion:"success"}' > run.json
@@ -98,6 +102,9 @@ echo corrupted >candidate/"${files[0]}"
 reject ci/delivery download 123 download3
 mv copy candidate/"${files[0]}"
 ci/delivery download 123 approved
+if [[ $suite == noble ]]; then other=trixie; else other=noble; fi
+reject env VTIUM_SUITE="$other" ci/delivery download 123 wrong-suite
+reject env VTIUM_SUITE=unknown ci/delivery tag
 cp result/passed saved
 echo stale >result/passed
 reject ci/delivery review 123 clone image old previous test-1
@@ -117,6 +124,12 @@ cp "review/${sign[0]}.sig" copy
 echo wrong >"review/${sign[0]}.sig"
 reject ci/delivery approve review
 mv copy "review/${sign[0]}.sig"
+cp review/delivery.json receipt-original
+for change in '.build.recipe="stale"' '.guest.driver="stale"' '.guest.logs="wrong"' '.guest.id="wrong"' '.build.packages[0].sha256="wrong"'; do
+    jq "$change" receipt-original >review/delivery.json
+    reject ci/delivery approve review
+done
+mv receipt-original review/delivery.json
 ci/delivery approve review >message
 reject ci/delivery assemble missing-tag
 ssh-keygen -q -t ed25519 -N '' -f "$tmp/other-signer"

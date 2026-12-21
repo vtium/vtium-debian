@@ -112,4 +112,4 @@ jobs:
         run: |
           shellcheck -x ci/target ci/delivery ci/build-candidate ci/publish-release test-delivery
           ./test-prepare-download
-          ./test-delivery
+          for suite in trixie noble resolute; do VTIUM_SUITE=$suite ./test-delivery; done

@@ -22,7 +22,7 @@ for f in SHA256SUMS "$stem.tar.gz" "$stem-vendor.tar.zst" "$stem-dependencies.ts
         grep -Fx "$f"$'\t'"$sum"$'\t'"$base/$f" sources.tsv
     fi
 done
-ci/build-deb build
-ci/test-apt build
+ci/build-deb build "$suite"
+ci/test-apt build "$suite"
 mkdir candidate
 ci/delivery gather "$commit" candidate

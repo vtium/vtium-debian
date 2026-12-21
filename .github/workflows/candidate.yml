@@ -2,6 +2,16 @@ name: Build a binary candidate
 
 on:
   workflow_dispatch:
+    inputs:
+      suite:
+        description: Distribution suite for this build or approval
+        type: choice
+        options: [trixie, noble, resolute]
+        default: trixie
+        required: true
+
+env:
+  VTIUM_SUITE: ${{ inputs.suite }}
 
 permissions:
   contents: read

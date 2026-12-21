@@ -75,7 +75,7 @@ receipt() {
     [[ $id =~ ^[a-f0-9]{32}$ ]] || die 'invalid run ID'
     printf '%s\n' "$id" | cmp - "$result/passed"
     sed -n '2p' "$result/run" | grep -Fx "$os $old $version" >/dev/null
-    tail -n +4 "$result/run" | cmp - ci/native/image.sha256
+    tail -n +4 "$result/run" | cmp - "$image_pin"
     local i
     for i in 0 1; do
         cmp "$candidate/${files[i]}" "$result/new/${native_files[i]}"
@@ -87,7 +87,7 @@ receipt() {
     cp "$candidate/${files[0]}" "$candidate/${files[1]}" "$candidate/SHA256SUMS" "$out/"
     jq -nS --slurpfile build "$candidate/build.json" --arg id "$id" --arg driver "$driver" \
         --arg old "$old" --arg previous "$(hash "$result/old/SHA256SUMS")" \
-        --arg images "$(hash ci/native/image.sha256)" --arg logs "$(hash "$work/logs")" \
+        --arg images "$(hash "$image_pin")" --arg logs "$(hash "$work/logs")" \
         '{build:$build[0],guest:{$id,$driver,$old,$previous,$images,$logs}}' >"$out/delivery.json"
 }
 
@@ -102,9 +102,25 @@ review() {
         cp "$dir/candidate/${files[i]}" "$dir/$pairdir/${native_files[i]}"
     done
     (cd "$dir/$pairdir"; sha256sum -- "${native_files[@]}") >"$dir/$checksums"
-    ci/test-native "$2" "$3" "$4" "$5" "$dir/build" "$dir/guest"
+    ci/test-native "$2" "$3" "$4" "$5" "$dir/build" "$dir/guest" "$suite"
     receipt "$dir/candidate" "$dir/guest" "$4" "$dir/review"
     echo "Inspect $dir/review and the guest evidence before signing anything."
+}
+
+# Check both the local signing request and the files reconstructed from a tag.
+check_receipt() {
+    local receipt=$1 dir=$2 source run attempt
+    regular "$receipt"
+    jq -es 'length==1' "$receipt" >/dev/null
+    source=$(jq -er .build.source "$receipt")
+    run=$(jq -er .build.run "$receipt")
+    attempt=$(jq -er .build.attempt "$receipt")
+    build_record "$source" "$run" "$attempt" "$dir" >"$work/expected.json"
+    jq -e --slurpfile build "$work/expected.json" --arg driver "$driver" --arg images "$(hash "$image_pin")" '
+        .build==$build[0] and (.guest |
+        .driver==$driver and .images==$images and (.id|test("^[0-9a-f]{32}$")) and
+        (.logs|test("^[0-9a-f]{64}$")) and (.previous|test("^[0-9a-f]{64}$")) and
+        (.old|test("^[a-zA-Z0-9.~_-]+$")) and .old!=$build[0].version)' "$receipt" >/dev/null
 }
 
 # Read only the reviewed production public keyring in this commit. Trial
@@ -114,7 +130,7 @@ approve() {
     git show HEAD:ci/release.gpg | cmp - ci/release.gpg
     regular ci/release.gpg
     pair "$dir"
-    [[ $(jq -er .build.manifest "$dir/delivery.json") == "$(hash "$dir/SHA256SUMS")" ]] || die 'wrong manifest'
+    check_receipt "$dir/delivery.json" "$dir"
     mkdir -m700 "$work/keyring"
     echo '{}' >"$work/signatures"
     for f in "${sign[@]}"; do
@@ -135,12 +151,8 @@ assemble() {
     sed -n '3p' "$work/tag" | grep -Fx "tag $tag" >/dev/null
     git for-each-ref --format='%(contents:subject)' "$ref" >"$approval"
     download "$(jq -er .delivery.build.run "$approval")" "$out"
-    jq -e --slurpfile build "$out/build.json" --arg driver "$driver" --arg images "$(hash ci/native/image.sha256)" '
-        .delivery.build==$build[0] and (.delivery.guest |
-        .driver==$driver and .images==$images and (.id|test("^[0-9a-f]{32}$")) and
-        (.logs|test("^[0-9a-f]{64}$")) and (.previous|test("^[0-9a-f]{64}$")) and
-        (.old|test("^[a-zA-Z0-9.~_-]+$")) and .old!=$build[0].version)' "$approval" >/dev/null
     jq -S .delivery "$approval" >"$out/delivery.json"
+    jq -S .build "$out/delivery.json" | cmp - "$out/build.json"
     for f in "${sign[@]}"; do
         jq -er --arg f "$f" '.signatures[$f]' "$approval" | base64 -d >"$out/$f.sig"
     done
