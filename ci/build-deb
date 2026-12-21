@@ -1,10 +1,10 @@
 #!/bin/bash
-# Builds the packages in a Debian 13 container, lints them with lintian, and
-# installs them in a fresh Debian 13 container to check that they run. The
+# Builds the packages in the target container, lints them with lintian, and
+# installs them in a fresh runtime container to check that they run. The
 # build workflow, .github/workflows/build.yml, runs it, and so can anyone
 # with docker that runs without sudo.
 #
-#   ci/build-deb OUT
+#   ci/build-deb OUT [trixie|noble|resolute]
 #
 # The steps, each of which stops the run when it fails:
 #
@@ -12,14 +12,14 @@
 #      sources.tsv pins, each checked against its SHA-256. The download
 #      cache is $XDG_CACHE_HOME/vtium-debian/sources, or VTIUM_DEBIAN_CACHE
 #      when that is set.
-#   2. docker builds the build image from ci/Dockerfile: Debian 13 with the
-#      build dependencies of debian/control.
+#   2. Docker installs the build dependencies from debian/control in the
+#      image selected by ci/suite.
 #   3. dpkg-buildpackage -b builds the packages in that image, with the
 #      container's network turned off, so the build proves it needs none.
 #      The packages land in OUT/src, beside the tree.
 #   4. lintian checks the .changes file and every package. An error fails
 #      the run; debian/*.lintian-overrides say why each override stands.
-#   5. A fresh debian:trixie container installs the packages with apt, as a
+#   5. A fresh runtime container installs the packages with apt, as a
 #      user's apt install ./vtium_*.deb does, runs vtium --version and
 #      vtium check-config, then removes and purges vtium. The container is
 #      not booted with systemd, so the install's vtium console refuses to
@@ -33,8 +33,11 @@ die() {
 	printf 'build-deb: %s\n' "$*" >&2
 	exit 1
 }
-[ $# = 1 ] || die "usage: ci/build-deb OUT"
+[[ $# = 1 || $# = 2 ]] || die "usage: ci/build-deb OUT [trixie|noble|resolute]"
 top=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
+read -r suite base suffix < <("$top/ci/suite" "${2:-trixie}")
+jobs=${CARGO_BUILD_JOBS:-8}
+[[ $jobs =~ ^[1-9][0-9]*$ ]] || die 'expected a positive CARGO_BUILD_JOBS'
 mkdir -p "$1"
 out=$(cd "$1" && pwd)
 [ -z "$(ls -A "$out")" ] || die "$out is not empty"
@@ -48,13 +51,29 @@ tree=$(find "$out/src" -mindepth 1 -maxdepth 1 -type d -name 'vtium-*')
 endgroup
 
 group "build the build image"
-image=vtium-debian-build:$(cat "$top/ci/Dockerfile" "$top/debian/control" | sha256sum | cut -c1-16)
-docker build -q -t "$image" --build-arg UID="$(id -u)" --build-arg GID="$(id -g)" \
-	-f "$top/ci/Dockerfile" "$top/debian"
+recipe=$top/ci/Dockerfile
+context=$top/debian
+args=()
+if [[ $suite != trixie ]]; then
+    recipe=$top/ci/ubuntu.Dockerfile
+    # Edit only the staged copy. Each suite owns a different version and
+    # changelog distribution, even for the architecture-independent package.
+    sed -i "1s/) trixie;/$suffix) $suite;/" "$tree/debian/changelog"
+    if [[ $suite = noble ]]; then
+        sed -i 's/^ cargo (>= 1.88),/ cargo-1.91,/;s/^ rustc (>= 1.88),/ rustc-1.91,/' "$tree/debian/control"
+    fi
+    context=$out/deps
+    mkdir "$context"
+    cp "$tree/debian/control" "$context/"
+    args+=(--build-arg "BASE=$base")
+fi
+image=$(docker build -q --build-arg UID="$(id -u)" --build-arg GID="$(id -g)" \
+    "${args[@]}" -f "$recipe" "$context")
+echo "$image"
 endgroup
 
 group "build the packages with no network"
-docker run --rm --network none -v "$out/src:/build" -w "/build/${tree##*/}" "$image" \
+docker run --rm --network none -e "CARGO_BUILD_JOBS=$jobs" -e "DEB_BUILD_OPTIONS=parallel=$jobs" -v "$out/src:/build" -w "/build/${tree##*/}" "$image" \
 	dpkg-buildpackage -b -uc -us
 endgroup
 
@@ -69,10 +88,10 @@ cp "$out"/src/*.deb "$out/debs/"
 # Record the pair before testing it. ci/test-apt checks the same bytes.
 (cd "$out/debs" && sha256sum -- *.deb) > "$out/SHA256SUMS"
 
-group "install the packages in a fresh Debian 13"
-docker run --rm -v "$out/debs:/debs:ro" -v "$top/ci/check-runtime:/check-runtime:ro" debian:trixie bash -euc '
+group "install the packages in a fresh $suite container"
+docker run --rm -v "$out/debs:/debs:ro" -v "$top/ci/check-runtime:/check-runtime:ro" "$base" bash -euc '
 	export DEBIAN_FRONTEND=noninteractive
-	apt-get update -q
+	apt-get update -q --error-on=any
 	cd /debs
 	apt-get install -y --no-install-recommends ./vtium-terminfo_*.deb ./vtium_*_*.deb
 	/check-runtime
@@ -90,4 +109,4 @@ docker run --rm -v "$out/debs:/debs:ro" -v "$top/ci/check-runtime:/check-runtime
 '
 endgroup
 ls -l "$out/debs"
-echo "build-deb: the packages built, passed lintian, and installed and ran in a fresh Debian 13."
+echo "build-deb: the packages built, passed lintian, and installed and ran in a fresh $suite container."

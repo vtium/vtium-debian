@@ -1,0 +1,16 @@
+#!/bin/bash
+# Check the packaging-only extension to the pinned guest driver.
+set -euo pipefail
+if [[ $# != 1 ]]; then echo 'usage: ci/test-ubuntu VTIUM_CLONE' >&2; exit 2; fi
+repo=$(realpath -e -- "$1")
+cd "$(dirname "$(readlink -f "$0")")/.."
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+[[ $(ci/suite noble) == 'noble ubuntu@sha256:'*' ~ubuntu24.04' ]]
+[[ $(ci/suite resolute) == 'resolute ubuntu@sha256:'*' ~ubuntu26.04' ]]
+if ci/suite untested; then exit 1; fi
+ci/native/driver "$repo" "$work" noble
+tools=$work/tools/tier3/native
+cat ci/native/ubuntu-tests.rs >>"$tools/tests.rs"
+rustc --edition=2021 --test "$tools/check.rs" -o "$work/tests"
+"$work/tests"

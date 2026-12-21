@@ -1,5 +1,5 @@
 #!/bin/bash
-# Stage one tested trixie/amd64 package pair as a local APT snapshot.
+# Stage one tested amd64 package pair as a local APT snapshot.
 # The caller supplies the approved SHA256SUMS and signing fingerprint.
 # No upload, key generation or installation takes place here.
 set -euo pipefail
@@ -9,7 +9,7 @@ die() {
     printf 'stage-apt: %s\n' "$*" >&2
     exit 1
 }
-[ "$#" = 4 ] || die 'usage: ci/stage-apt DEBS SHA256SUMS FINGERPRINT NEW-DIRECTORY'
+[[ $# = 4 || $# = 5 ]] || die 'usage: ci/stage-apt DEBS SHA256SUMS FINGERPRINT NEW-DIRECTORY [SUITE]'
 debs=$(cd "$1" && pwd)
 sums=$(realpath -e "$2")
 fingerprint=$3
@@ -17,8 +17,10 @@ fingerprint=$3
 [ ! -e "$4" ] && [ ! -L "$4" ] || die "output exists: $4"
 dest=$(realpath "$4")
 top=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
+read -r suite _ suffix < <("$(dirname "$(readlink -f "$0")")/suite" "${5:-trixie}")
 version=$(sed -n '1s/^vtium (\([^)]*\)).*/\1/p' "$top/debian/changelog")
 [ -n "$version" ] || die 'missing Debian package version'
+version+=$suffix
 work=$(mktemp -d -- "$dest.tmp.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
@@ -46,7 +48,8 @@ for file in pool/*.deb; do
     [ "$file" = "pool/${package}_${revision}_${arch}.deb" ] || die "metadata mismatch in $file"
 done
 
-suite=dists/trixie
+codename=$suite
+suite=dists/$codename
 index=$suite/main/binary-amd64
 mkdir -p "$index"
 apt-ftparchive packages pool > "$index/Packages"
@@ -54,8 +57,8 @@ apt-ftparchive packages pool > "$index/Packages"
 gzip -n -c "$index/Packages" > "$index/Packages.gz"
 apt-ftparchive \
     -o APT::FTPArchive::Release::Origin=vtium \
-    -o APT::FTPArchive::Release::Suite=trixie \
-    -o APT::FTPArchive::Release::Codename=trixie \
+    -o APT::FTPArchive::Release::Suite="$codename" \
+    -o APT::FTPArchive::Release::Codename="$codename" \
     -o APT::FTPArchive::Release::Architectures=amd64 \
     -o APT::FTPArchive::Release::Components=main \
     -o APT::FTPArchive::Release::ValidTime=604800 \

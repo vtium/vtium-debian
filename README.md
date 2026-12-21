@@ -1,6 +1,8 @@
-# VTium for Debian
+# VTium for Debian and Ubuntu
 
 This repository is the Debian packaging of [vtium](https://github.com/vtium/vtium), a terminal for the Linux console that draws through KMS/DRM. It builds `.deb` files for Debian 13 (trixie) and later from each vtium release, the same way [vtium-arch](https://github.com/vtium/vtium-arch) builds vtium's Arch Linux packages. Debian 13 is the first release whose kernel, Linux 6.12, meets vtium's kernel floor. The [release procedure](delivery.md) checks all packages before staging a draft. [Testing a signed APT repository](apt.md) explains how to check the packages before publication.
+
+[The Ubuntu trials](ubuntu.md) build separate packages for Ubuntu 24.04 and 26.04. They use the same sources as Debian with a native compiler and APT index for each suite.
 
 ## The packages
 
@@ -85,7 +87,7 @@ The watcher needs the secret `BUMP_PAT`: a fine-grained token whose resource own
 
 ## Boot the native packages and prepare a download
 
-Use the two build directories from `ci/build-deb`. Keep the older pair and its original checksums. This example upgrades Alpha 13 to the candidate revision in `debian/changelog`. Set `VTIUM` to a clone of vtium/vtium containing the [pinned driver](https://github.com/vtium/vtium/tree/bc927bf05642c52a645110d52f870b7dfbdfba11/tools/tier3/native). The packager pins that tool independently of the source release and its vendored dependencies.
+Use the two build directories from `ci/build-deb`. Keep the older pair and its original checksums. This example upgrades Alpha 13 to the candidate revision in `debian/changelog`. Set `VTIUM` to a clone of vtium/vtium containing the [pinned driver](https://github.com/vtium/vtium/tree/b175c65ee9fbb39cf5acd458c4f3441e38dcaba1/tools/tier3/native). The packager pins that tool independently of the source release and its vendored dependencies.
 
 Use Linux x86_64 with KVM, rustc, Python 3.11 or newer, QEMU, and xorriso. Set `IMAGE` to `debian-13-generic-amd64-20261015-2632.qcow2`, the pristine cloud image pinned by `ci/native/image.sha256`. Only the seed boot uses networking to install runtime dependencies from Debian. These dependencies can change with the mirror. Both test guests then run offline with systemd and logind.
 

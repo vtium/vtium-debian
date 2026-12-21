@@ -77,8 +77,8 @@ override_dh_auto_configure:
 # vtium's pins, then the console with the minspec profile, vtium-config,
 # vtium-clipboard, the font helper and the image helper.
 override_dh_auto_build:
-	ninja -C $(FONTFORGE_BUILD)
-	ninja -C $(FONTFORGE_BUILD) install
+	ninja $(if $(CARGO_BUILD_JOBS),-j$(CARGO_BUILD_JOBS)) -C $(FONTFORGE_BUILD)
+	ninja $(if $(CARGO_BUILD_JOBS),-j$(CARGO_BUILD_JOBS)) -C $(FONTFORGE_BUILD) install
 	$(VTIUM_MAKE) font-files
 	PATH=$(FONTFORGE)/bin:$$PATH $(VTIUM_MAKE) cullet-mono
 	$(VTIUM_MAKE) install-build
@@ -98,6 +98,10 @@ override_dh_auto_install:
 		PREFIX=/usr PKGNAME=vtium-terminfo
 	install -Dm644 -t debian/vtium/usr/share/doc/vtium \
 		debian/sources/vtium-*-dependencies.tsv
+
+ifeq ($(shell dpkg-vendor --is Ubuntu && echo yes),yes)
+	install -Dm644 debian/needrestart.conf debian/vtium/etc/needrestart/conf.d/vtium.conf
+endif
 
 override_dh_auto_clean:
 	rm -rf target debian/build debian/cache debian/cargo-home debian/fontforge

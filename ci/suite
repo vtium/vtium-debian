@@ -1,0 +1,24 @@
+#!/bin/bash
+# Shared by the build, guest, and signing jobs. Only a known suite
+# can select a container image and the matching package revision.
+set -euo pipefail
+suite=${1:-trixie}
+case "$suite" in
+    trixie)
+        base=debian:trixie
+        suffix=
+        ;;
+    noble)
+        base=ubuntu@sha256:73b999393d07f2bf65a40373778a44dc9a6d54ad7718d29247d8ff9413c4d6a8
+        suffix='~ubuntu24.04'
+        ;;
+    resolute)
+        base=ubuntu@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+        suffix='~ubuntu26.04'
+        ;;
+    *)
+        echo "Unsupported APT suite: $suite" >&2
+        exit 2
+        ;;
+esac
+printf '%s %s %s\n' "$suite" "$base" "$suffix"

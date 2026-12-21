@@ -1,5 +1,5 @@
 #!/bin/bash
-# In a fresh Debian 13 container, check what apt just installed. A package
+# In a fresh runtime container, check what apt just installed. A package
 # can install cleanly while it lacks a feature, a helper, or its unit.
 set -euo pipefail
 
@@ -20,6 +20,9 @@ test -x /usr/bin/vtium-font-helper
 test -x /usr/bin/vtium-image
 test -f /usr/lib/systemd/system/vtium-seat-split@.service
 test -f /etc/pam.d/vtium
+if grep -qx ID=ubuntu /etc/os-release; then
+    test -s /etc/needrestart/conf.d/vtium.conf
+fi
 vtium check-config
 infocmp -x xterm-vtium >/dev/null
 getent passwd vtium vtium-session vtium-image

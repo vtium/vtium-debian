@@ -1,0 +1,37 @@
+--- a/check.rs
++++ b/check.rs
+@@ -20,2 +20,10 @@
+         let (source, revision) = native.rsplit_once('-').ok_or("missing package revision")?;
++        let revision = if os == "ubuntu" {
++            revision
++                .strip_suffix("~ubuntu24.04")
++                .or_else(|| revision.strip_suffix("~ubuntu26.04"))
++                .ok_or("missing Ubuntu package suffix")?
++        } else {
++            revision
++        };
+         if source.is_empty()
+@@ -36,3 +44,3 @@
+             ),
+-            "debian" => (
++            "debian" | "ubuntu" => (
+                 source.replace('~', "-"),
+@@ -43,3 +51,3 @@
+             ),
+-            _ => return Err("expected arch or debian".into()),
++            _ => return Err("expected arch, debian or ubuntu".into()),
+         };
+--- a/drive.rs
++++ b/drive.rs
+@@ -84,4 +84,4 @@
+     };
+-    if !matches!(os.as_str(), "arch" | "debian") || old_version == new_version {
+-        return Err("expected arch or debian and two distinct versions".into());
++    if !matches!(os.as_str(), "arch" | "debian" | "ubuntu") || old_version == new_version {
++        return Err("expected arch, debian or ubuntu and two distinct versions".into());
+     }
+@@ -139,3 +139,3 @@
+     .map_err(io)?;
+-    let base = if os == "debian" {
++    let base = if os == "debian" || os == "ubuntu" {
+         let work = dir.join("seed");

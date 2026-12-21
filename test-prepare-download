@@ -41,3 +41,16 @@ stage
 (cd "$out" && sha256sum --strict -c SHA256SUMS)
 for file in "${files[@]}"; do grep -qF "./$file" "$out/INSTALL.md"; done
 reject 'fresh output'
+
+# Refuse to advertise a guest result from the wrong suite.
+version+='~ubuntu24.04'
+out=$tmp/noble
+files=("vtium-terminfo_${version}_all.deb" "vtium_${version}_amd64.deb")
+printf '%s\nubuntu old %s\n' "$run" "$version" >"$result/run"
+for file in "${files[@]}"; do printf '%s\n' "$file" >"$result/new/$file"; done
+(cd "$result/new" && sha256sum -- "${files[@]}") >"$build/SHA256SUMS"
+cp "$build/SHA256SUMS" "$result/new/SHA256SUMS"
+stage() { ci/prepare-download "$build" "$result" "$out" resolute; }
+reject 'guest tested another target'
+ci/prepare-download "$build" "$result" "$out" noble
+grep -F 'Ubuntu 24.04' "$out/INSTALL.md"

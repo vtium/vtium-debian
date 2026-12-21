@@ -1,0 +1,13 @@
+#!/bin/bash
+set -euo pipefail
+repo=$1
+work=$2
+driver=b175c65ee9fbb39cf5acd458c4f3441e38dcaba1
+git -C "$repo" archive "$driver" tools/tier3/native tools/tier3/t3_common.py \
+    tools/tier3/t3_qemu.py tools/tier3/t3img.py tools/tier3/guest/tier3-install \
+    tools/tier3/guest/tier3-install.service | tar -x -C "$work"
+tools=$work/tools/tier3/native
+if [[ $3 != trixie ]]; then
+    # Apply only to the temporary export until the shared driver accepts Ubuntu.
+    patch -d "$tools" --fuzz=0 --batch -p1 <"$(dirname "$0")/ubuntu.patch"
+fi

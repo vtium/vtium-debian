@@ -1,0 +1,42 @@
+#cloud-config
+users:
+  - name: tester
+    plain_text_passwd: tester
+    lock_passwd: false
+    shell: /bin/bash
+ssh_pwauth: false
+write_files:
+  - path: /usr/local/sbin/tier3-install
+    permissions: "0755"
+    encoding: b64
+    content: @tier3-install@
+  - path: /etc/systemd/system/tier3-install.service
+    permissions: "0644"
+    encoding: b64
+    content: @tier3-install.service@
+  - path: /root/provision
+    content: |
+      exec > /dev/ttyS1 2>&1
+      set -euo pipefail
+      trap 'echo A18-FAIL' ERR
+      export DEBIAN_FRONTEND=noninteractive
+      . /etc/os-release
+      test "$VERSION_CODENAME" = @suite@
+      apt-get -qq -o Acquire::Languages=none -o Acquire::Retries=1 update --error-on=any
+      apt-get -qq install -y --no-install-recommends libxkbcommon0 libudev1 libsystemd0 libseat1 libpam-systemd kbd ncurses-bin needrestart
+      # Noble's original kernel predates Landlock ABI 6.
+      if [ "$VERSION_CODENAME" = noble ]; then
+        apt-get -qq install -y --no-install-recommends linux-image-generic-hwe-24.04
+      else
+        apt-get -qq install -y --no-install-recommends linux-image-generic
+      fi
+      systemctl enable tier3-install.service
+      # No network reaches an installation or login boot. The snap daemon
+      # otherwise waits for its store on every offline shutdown.
+      systemctl mask systemd-networkd-wait-online.service snapd.service snapd.socket
+      touch /etc/cloud/cloud-init.disabled
+      touch /home/tester/.hushlogin
+      echo A18-PASS
+      systemctl poweroff
+runcmd:
+  - [bash, /root/provision]
