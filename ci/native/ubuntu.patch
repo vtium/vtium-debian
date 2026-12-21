@@ -35,3 +35,22 @@
 -    let base = if os == "debian" {
 +    let base = if os == "debian" || os == "ubuntu" {
          let work = dir.join("seed");
+--- a/qemu.py
++++ b/qemu.py
+@@ -59,10 +59,13 @@
+-            wait("A18-READY")
++            wait("A18-READY", 180)
+             time.sleep(2)
+             vm.keys("ctrl", "alt", "f1" if phase == "getty" else "f3")
+             time.sleep(12 if phase == "getty" else 3)
+             shot("prompt")
+             vm.type("tester\n")
+-            time.sleep(1)
++            # Under load Ubuntu's PAM stack can take more than a second
++            # to turn off echo. Earlier input lands at the login prompt
++            # and the guest never reaches the shell.
++            time.sleep(5)
+             vm.type("tester\n")
+-            time.sleep(2)
++            time.sleep(5)
+             shot("login")
