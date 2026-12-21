@@ -14,7 +14,7 @@ debs=$(cd "$1" && pwd)
 sums=$(realpath -e "$2")
 fingerprint=$3
 [[ $fingerprint =~ ^[a-fA-F0-9]{40}$ ]] || die 'expected the full OpenPGP fingerprint'
-[ ! -e "$4" ] && [ ! -L "$4" ] || die "output exists: $4"
+[[ ! -e "$4" && ! -L "$4" ]] || die "output exists: $4"
 dest=$(realpath "$4")
 top=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 read -r suite _ suffix < <("$(dirname "$(readlink -f "$0")")/suite" "${5:-trixie}")
@@ -34,7 +34,7 @@ for pair in vtium:amd64 vtium-terminfo:all; do
     name=${pair%:*}
     arch=${pair#*:}
     file="${name}_${version}_${arch}.deb"
-    [ -f "$debs/$file" ] && [ ! -L "$debs/$file" ] || die "expected a regular file: $file"
+    [[ -f "$debs/$file" && ! -L "$debs/$file" ]] || die "expected a regular file: $file"
     install -m 0644 "$debs/$file" "pool/$file"
 done
 (cd pool && sha256sum -- *.deb) | sort > actual
