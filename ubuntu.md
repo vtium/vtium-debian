@@ -1,6 +1,6 @@
 # Test VTium packages on Ubuntu
 
-These are local trials. The project has no public Ubuntu APT source or release key yet. Use a separate output directory for every suite and revision.
+These are local trials. For the key that Debian and Ubuntu releases share, see [binary release verification](delivery.md). Use a separate output directory for every suite and revision.
 
 | Suite | Revision suffix | Compiler packages | Pinned amd64 VM image |
 |---|---|---|---|

@@ -1,6 +1,6 @@
 # Testing a signed APT repository
 
-The Debian 13 rehearsal covers amd64 and the matching architecture-independent terminfo package. There is no public APT endpoint or approved repository key yet. These commands use a local directory on a disposable system.
+The Debian 13 rehearsal covers amd64 and the matching architecture-independent terminfo package. The trial uses disposable keys. The [release key](delivery.md) stays separate. These commands use a local directory on a disposable system.
 
 [The Ubuntu trials](ubuntu.md) use the same checks with a separate suite, revision, and base image.
 
