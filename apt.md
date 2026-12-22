@@ -35,6 +35,24 @@ The trial carries the expected fingerprints over a test mount. A public change n
 
 A failed [strict refresh](https://manpages.debian.org/trixie/apt/apt-get.8.en.html) stops the installation. APT can retain a previous index in its cache. Resolve the reported cause before trying again. For expired metadata, check the client clock and obtain a fresh signed snapshot of the verified packages. Leave the clock and expiry checks intact during the trial. Retry `apt-get update --error-on=any` and check the candidate versions before installing.
 
+## Prepare an index from a published package pair
+
+Use a trusted checkout with the matching package version. Verify the [release and its attestations](delivery.md) first. Run this step on a Debian or Ubuntu machine with Bash, GnuPG, apt-utils and dpkg. The input directory holds the two GitHub downloads, `SHA256SUMS` and `SHA256SUMS.sig`. Choose a new output directory for each suite on every run.
+
+```sh
+ci/prepare-apt "$DOWNLOADS" "$OUTPUT" trixie
+```
+
+Use `noble` for Ubuntu 24.04 or `resolute` for Ubuntu 26.04. The command checks the signed checksum list against the pinned release key and reconstructs native filenames. For example, APT requests a tilde in the version where GitHub uses a hyphen. The command checks both packages against the recipe, then prepares the following files.
+
+- `dists/SUITE/Release` covers the package indexes under `main/binary-amd64/`. Review its dates, suite and hashes before signing. The index expires in seven days.
+- `routes.tsv` maps each pool path to an immutable GitHub asset URL and its SHA-256 digest. Verify these against the approved release. Preserve earlier mappings when adding a new revision.
+- `vtium-SUITE.sources` carries the suite and the armored public key in [Signed-By](https://manpages.debian.org/trixie/apt/apt-secure.8.en.html). This limits trust to that source. The address is reserved for the public service. Leave the file off users’ systems until the service is available.
+
+No private key is needed to prepare these files. On the trusted signing machine, check the approved inventory before signing each Release as InRelease. Verify the signature and compare the signed text with the approved Release. Keep the signing key off the web server and CI runners. Repeat preparation and signing before expiry even if the packages have stayed the same.
+
+Stage only the signed metadata, source files and exact redirects. Test key rejection, installation, upgrade and removal on a clean client before offering the source. A failed renewal must leave the previous files intact. Stop on an expired index and retain the one-time downloads.
+
 ## Stage a snapshot for a separate client
 
 Use an isolated Debian 13 signer with `apt-utils`, `gpg`, and `gpg-agent`. Start from the reviewed packaging revision. Set `GNUPGHOME` to a dedicated test key directory and `FINGERPRINT` to the full 40-digit primary fingerprint of the test signing key. Keep the signing key separate from the build and client.
