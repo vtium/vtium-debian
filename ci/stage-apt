@@ -9,11 +9,17 @@ die() {
     printf 'stage-apt: %s\n' "$*" >&2
     exit 1
 }
+index_only=false
+if [[ ${1:-} == --index-only ]]; then
+    [[ $# == 5 ]] || die 'usage: ci/stage-apt --index-only DEBS SHA256SUMS NEW-DIRECTORY SUITE'
+    index_only=true
+    set -- "$2" "$3" '' "$4" "$5"
+fi
 [[ $# = 4 || $# = 5 ]] || die 'usage: ci/stage-apt DEBS SHA256SUMS FINGERPRINT NEW-DIRECTORY [SUITE]'
 debs=$(cd "$1" && pwd)
 sums=$(realpath -e "$2")
 fingerprint=$3
-[[ $fingerprint =~ ^[a-fA-F0-9]{40}$ ]] || die 'expected the full OpenPGP fingerprint'
+[[ $index_only == true || $fingerprint =~ ^[a-fA-F0-9]{40}$ ]] || die 'expected the full OpenPGP fingerprint'
 [[ ! -e "$4" && ! -L "$4" ]] || die "output exists: $4"
 dest=$(realpath "$4")
 top=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
@@ -64,6 +70,13 @@ apt-ftparchive \
     -o APT::FTPArchive::Release::ValidTime=604800 \
     release "$suite" > Release
 mv Release "$suite/Release"
+if $index_only; then
+    # The website serves only metadata and redirects. Packages stay on GitHub.
+    mkdir output
+    mv dists output/
+    mv -T output "$dest"
+    exit 0
+fi
 gpg --batch --export-options export-minimal --export "$fingerprint" > vtium.gpg
 test -s vtium.gpg || die 'signer key not found'
 gpg --batch --local-user "$fingerprint" --clearsign -o "$suite/InRelease" "$suite/Release"

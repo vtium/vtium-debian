@@ -87,7 +87,7 @@ jobs:
 
       - name: shellcheck
         run: |
-          shellcheck bump-release test-bump-release test-seat-split prepare-source ci/build-deb ci/check-runtime ci/test-apt ci/stage-apt \
+          shellcheck bump-release test-bump-release test-seat-split prepare-source ci/build-deb ci/check-runtime ci/test-apt ci/stage-apt ci/prepare-apt \
             debian/vtium.postinst debian/vtium.prerm debian/vtium.postrm
           shellcheck -s sh debian/cache-pinned
 

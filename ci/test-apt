@@ -21,6 +21,32 @@ gpg --batch --passphrase '' --quick-generate-key 'VTium APT rehearsal' ed25519 s
 key=$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1=="fpr" {print $10}')
 printf '%s\n' "$key" > /out/fingerprint
 /scripts/stage-apt /debs /SHA256SUMS "$key" /out/repo "$suite"
+# Simulate GitHub's asset names with a public key pinned only in this test copy.
+mkdir -p /tmp/fixture/ci /tmp/fixture/debian /tmp/downloads
+cp /scripts/{prepare-apt,stage-apt,suite} /tmp/fixture/ci/
+cp /debian/changelog /tmp/fixture/debian/
+gpg --batch --export "$key" >/tmp/fixture/ci/release.gpg
+sed -i "s/^key=.*/key=$key/" /tmp/fixture/ci/prepare-apt
+for file in /debs/*.deb; do
+    name=${file##*/}
+    cp "$file" "/tmp/downloads/${name//\~/-}"
+done
+(cd /tmp/downloads; sha256sum -- *.deb | sort >SHA256SUMS; gpg --batch --local-user "$key" --detach-sign SHA256SUMS)
+prepare=/tmp/fixture/ci/prepare-apt
+"$prepare" /tmp/downloads /out/metadata "$suite"
+test ! -e /out/metadata/pool
+test ! -e "/out/metadata/dists/$suite/InRelease"
+cmp "/out/repo/dists/$suite/main/binary-amd64/Packages" "/out/metadata/dists/$suite/main/binary-amd64/Packages"
+test "$(wc -l </out/metadata/routes.tsv)" = 2
+while IFS=$'\t' read -r path url hash; do
+    test "$hash" = "$(sha256sum <"/out/repo/$path" | cut -c1-64)"
+    test "$hash" = "$(sha256sum <"/tmp/downloads/${url##*/}" | cut -c1-64)"
+done </out/metadata/routes.tsv
+echo changed >> /tmp/downloads/SHA256SUMS
+if "$prepare" /tmp/downloads /out/bad "$suite" 2>/tmp/rejection; then exit 1; fi
+grep -F 'BAD signature' /tmp/rejection
+test ! -e /out/bad
+
 # Issue a correctly signed, expired version of the same index. Keep
 # the client clock and the metadata validity checks unchanged.
 release=/out/repo/dists/$suite/Release
@@ -95,6 +121,9 @@ refresh() {
     # Check which signature APT actually retained on a warm cache.
     cmp "$index" /var/lib/apt/lists/*_InRelease
 }
+# A single deb822 file can carry the key. Test it before installing any keyring.
+sed 's|https://packages.vtium.org/apt|file:/repo|' "/trial/metadata/vtium-$suite.sources" >/etc/apt/sources.list.d/vtium.sources
+refresh
 source_pins "$key"
 reject "Failed to parse keyring.*No such file|NO_PUBKEY ${key: -16}" "${update[@]}"
 install -D -m 0644 /repo/vtium.gpg "$ring"
