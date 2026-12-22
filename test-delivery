@@ -59,6 +59,11 @@ case "$*" in
         cat "$FIXTURE/releases.json" ;;
     'release create '*)
         [[ $* == *' --draft '* && $* == *' --verify-tag '* ]] || exit 1
+        while [[ $# -gt 0 && $1 != --notes ]]; do shift; done
+        [[ ${2-} == *'https://packages.vtium.org/#signing-keys'* ]] || {
+            echo 'Missing official fingerprint link in draft notes' >&2
+            exit 1
+        }
         echo "create" >>"$FIXTURE/writes"
         cp "$FIXTURE/expected.json" "$FIXTURE/releases.json" ;;
     *) echo "unexpected gh request: $*" >&2; exit 1 ;;

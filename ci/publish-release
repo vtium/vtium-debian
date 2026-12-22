@@ -25,7 +25,7 @@ if jq -e 'length==0' ../existing >/dev/null; then
     if [[ $upstream == *-alpha.* ]]; then flags+=(--prerelease); fi
     gh release create "$tag" -R "$repo" --verify-tag --draft "${flags[@]}" \
         --title "VTium $version for $target" \
-        --notes "Packages of vtium $upstream. Review the signed tag, delivery.json, checksums and attestations before publication." ./*
+        --notes "Packages of vtium $upstream. Compare the full fingerprint of the [public key](https://github.com/$repo/blob/$GITHUB_SHA/ci/release.gpg) with the Debian and Ubuntu entry in the [official package signing fingerprints](https://packages.vtium.org/#signing-keys). Stop on any mismatch. See the [verification instructions](https://github.com/$repo/blob/$GITHUB_SHA/delivery.md). Review the signed tag, delivery.json, checksums and attestations before publication." ./*
     lookup
 fi
 jq -e --slurpfile expected ../expected 'length==1 and
