@@ -1,0 +1,112 @@
+#!/bin/bash
+# Builds the packages in the target container, lints them with lintian, and
+# installs them in a fresh runtime container to check that they run. The
+# build workflow, .github/workflows/build.yml, runs it, and so can anyone
+# with docker that runs without sudo.
+#
+#   ci/build-deb OUT [trixie|noble|resolute]
+#
+# The steps, each of which stops the run when it fails:
+#
+#   1. ./prepare-source lays out the build tree in OUT/src, from the files
+#      sources.tsv pins, each checked against its SHA-256. The download
+#      cache is $XDG_CACHE_HOME/vtium-debian/sources, or VTIUM_DEBIAN_CACHE
+#      when that is set.
+#   2. Docker installs the build dependencies from debian/control in the
+#      image selected by ci/suite.
+#   3. dpkg-buildpackage -b builds the packages in that image, with the
+#      container's network turned off, so the build proves it needs none.
+#      The packages land in OUT/src, beside the tree.
+#   4. lintian checks the .changes file and every package. An error fails
+#      the run; debian/*.lintian-overrides say why each override stands.
+#   5. A fresh runtime container installs the packages with apt, as a
+#      user's apt install ./vtium_*.deb does, runs vtium --version and
+#      vtium check-config, then removes and purges vtium. The container is
+#      not booted with systemd, so the install's vtium console refuses to
+#      claim a VT, and the install must succeed all the same.
+#
+# The packages are then copied to OUT/debs. The run writes nothing outside
+# OUT and the download cache.
+set -euo pipefail
+
+die() {
+	printf 'build-deb: %s\n' "$*" >&2
+	exit 1
+}
+[[ $# = 1 || $# = 2 ]] || die "usage: ci/build-deb OUT [trixie|noble|resolute]"
+top=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
+read -r suite base suffix < <("$top/ci/suite" "${2:-trixie}")
+jobs=${CARGO_BUILD_JOBS:-8}
+[[ $jobs =~ ^[1-9][0-9]*$ ]] || die 'expected a positive CARGO_BUILD_JOBS'
+mkdir -p "$1"
+out=$(cd "$1" && pwd)
+[ -z "$(ls -A "$out")" ] || die "$out is not empty"
+
+group() { [ -z "${GITHUB_ACTIONS-}" ] || echo "::group::$*"; echo "build-deb: $*"; }
+endgroup() { [ -z "${GITHUB_ACTIONS-}" ] || echo "::endgroup::"; }
+
+group "lay out the build tree"
+"$top/prepare-source" --cache "${VTIUM_DEBIAN_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/vtium-debian/sources}" "$out/src"
+tree=$(find "$out/src" -mindepth 1 -maxdepth 1 -type d -name 'vtium-*')
+endgroup
+
+group "build the build image"
+recipe=$top/ci/Dockerfile
+context=$top/debian
+args=()
+if [[ $suite != trixie ]]; then
+    recipe=$top/ci/ubuntu.Dockerfile
+    # Edit only the staged copy. Each suite owns a different version and
+    # changelog distribution, even for the architecture-independent package.
+    sed -i "1s/) trixie;/$suffix) $suite;/" "$tree/debian/changelog"
+    if [[ $suite = noble ]]; then
+        sed -i 's/^ cargo (>= 1.88),/ cargo-1.91,/;s/^ rustc (>= 1.88),/ rustc-1.91,/' "$tree/debian/control"
+    fi
+    context=$out/deps
+    mkdir "$context"
+    cp "$tree/debian/control" "$context/"
+    args+=(--build-arg "BASE=$base")
+fi
+image=$(docker build -q --build-arg UID="$(id -u)" --build-arg GID="$(id -g)" \
+    "${args[@]}" -f "$recipe" "$context")
+echo "$image"
+endgroup
+
+group "build the packages with no network"
+docker run --rm --network none -e "CARGO_BUILD_JOBS=$jobs" -e "DEB_BUILD_OPTIONS=parallel=$jobs" -v "$out/src:/build" -w "/build/${tree##*/}" "$image" \
+	dpkg-buildpackage -b -uc -us
+endgroup
+
+group "lintian"
+changes=$(cd "$out/src" && ls vtium_*.changes)
+docker run --rm --network none -v "$out/src:/build:ro" -w /build "$image" \
+	lintian --fail-on error --info --display-level '>=info' --show-overrides "$changes"
+endgroup
+
+mkdir "$out/debs"
+cp "$out"/src/*.deb "$out/debs/"
+# Record the pair before testing it. ci/test-apt checks the same bytes.
+(cd "$out/debs" && sha256sum -- *.deb) > "$out/SHA256SUMS"
+
+group "install the packages in a fresh $suite container"
+docker run --rm -v "$out/debs:/debs:ro" -v "$top/ci/check-runtime:/check-runtime:ro" "$base" bash -euc '
+	export DEBIAN_FRONTEND=noninteractive
+	apt-get update -q --error-on=any
+	cd /debs
+	apt-get install -y --no-install-recommends ./vtium-terminfo_*.deb ./vtium_*_*.deb
+	/check-runtime
+	echo "--- apt-get remove vtium"
+	apt-get remove -y vtium
+	echo "--- apt-get purge vtium vtium-terminfo"
+	apt-get purge -y vtium vtium-terminfo
+	test ! -e /usr/bin/vtium
+	test ! -e /usr/bin/vtium-font-helper
+	test ! -e /etc/pam.d/vtium
+	test ! -e /var/lib/vtium-debian/removed
+	for pkg in vtium vtium-terminfo; do
+		if dpkg-query -W "$pkg" 2>/dev/null; then exit 1; fi
+	done
+'
+endgroup
+ls -l "$out/debs"
+echo "build-deb: the packages built, passed lintian, and installed and ran in a fresh $suite container."

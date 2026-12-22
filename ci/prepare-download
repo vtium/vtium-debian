@@ -1,0 +1,54 @@
+#!/bin/bash
+# Run only on trusted local build and guest results. No network or signer.
+set -euo pipefail
+die() { echo "prepare-download: $*" >&2; exit 1; }
+[[ $# == 3 || $# == 4 ]] || die 'usage: ci/prepare-download CANDIDATE_BUILD NATIVE_RESULT NEW_DIRECTORY [SUITE]'
+build=$(realpath -e -- "$1")
+result=$(realpath -e -- "$2")
+out=$(realpath -- "$3")
+[[ ! -e $out && ! -L $3 ]] || die 'choose a fresh output directory'
+ci=$(dirname "$(readlink -f "$0")")
+version=$(sed -n '1s/^vtium (\([^)]*\)).*/\1/p' "$ci/../debian/changelog")
+read -r suite _ suffix < <("$ci/suite" "${4:-trixie}")
+expected=debian
+label="Debian 13"
+if [[ $suite != trixie ]]; then
+    expected=ubuntu
+    label="Ubuntu ${suffix#*ubuntu}"
+    version+=$suffix
+fi
+mapfile -t run <"$result/run"
+[[ ${run[0]} =~ ^[0-9a-f]{32}$ && -f $result/passed && $(cat "$result/passed") == "${run[0]}" ]] ||
+    die 'missing or mismatched guest pass'
+read -r os old new < <(printf '%s\n' "${run[1]}")
+[[ $os == "$expected" && $new == "$version" && $old != "$new" ]] || die 'guest tested another target or version'
+files=("vtium-terminfo_${version}_all.deb" "vtium_${version}_amd64.deb")
+stage=$(mktemp -d -- "$out.tmp.XXXXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
+for pkg in "${files[@]}"; do
+    f=$result/new/$pkg
+    [[ -f $f && ! -L $f ]] || die "missing regular file $pkg"
+    install -m 0644 "$f" "$stage/$pkg"
+done
+export LC_ALL=C
+(cd "$stage" && sha256sum -- "${files[@]}") | sort > "$stage/SHA256SUMS"
+for list in "$result/new/SHA256SUMS" "$build/SHA256SUMS"; do
+    sort "$list" | cmp -s - "$stage/SHA256SUMS" || die 'package pair differs from the guest or build manifest'
+done
+cat >"$stage/INSTALL.md" <<EOF
+# VTium for $label amd64
+
+Download both packages at revision \`$version\` and \`SHA256SUMS\` into an empty directory.
+Check their origin and the published digests before installation.
+The console can replace login prompts on free virtual terminals. Keep a separate recovery login available.
+
+\`\`\`sh
+sha256sum --check --strict SHA256SUMS &&
+    sudo apt install --no-install-recommends ./${files[0]} ./${files[1]}
+\`\`\`
+
+This installs a single revision. It does not add an update source.
+EOF
+mv -T -- "$stage" "$out"
+trap - EXIT
+echo "Prepared $out for review. Signing and publication are separate."

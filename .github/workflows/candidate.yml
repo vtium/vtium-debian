@@ -1,0 +1,56 @@
+name: Build a binary candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Distribution suite for this build or approval
+        type: choice
+        options: [trixie, noble, resolute]
+        default: trixie
+        required: true
+
+env:
+  VTIUM_SUITE: ${{ inputs.suite }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && github.repository == 'vtium/vtium-debian'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Test draft checks with disposable keys and a local GitHub stand-in
+        run: ./test-delivery
+      - name: Build from verified inputs and exercise signed installation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ci/build-candidate
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: candidate-${{ github.run_attempt }}
+          path: candidate/
+          if-no-files-found: error
+
+  attest:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: candidate-${{ github.run_attempt }}
+          path: candidate
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
+        with:
+          subject-path: candidate/*

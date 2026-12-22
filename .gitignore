@@ -1,0 +1,4 @@
+# What prepare-source and ci/build-deb write when they are pointed at a
+# folder inside the checkout; the README's examples write outside it.
+/build/
+/out/

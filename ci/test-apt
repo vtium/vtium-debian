@@ -1,0 +1,141 @@
+#!/bin/bash
+# Check the exact Debian package pair from ci/build-deb through a signed
+# repository. The private test keys exist only in the signer container.
+set -euo pipefail
+if [[ $# != 1 && $# != 2 ]]; then echo 'usage: ci/test-apt OUT [SUITE]' >&2; exit 1; fi
+out=$(cd "$1" && pwd)
+test -d "$out/debs"
+test -f "$out/SHA256SUMS"
+cd "$(dirname "$(readlink -f "$0")")/.."
+read -r suite base _ < <(./ci/suite "${2:-trixie}")
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
+image=$(docker build -q --build-arg "BASE=$base" - < ci/apt.Dockerfile)
+docker run -i -e "suite=$suite" --network none --rm --user "$(id -u):$(id -g)" \
+    -v "$PWD/ci:/scripts:ro" -v "$PWD/debian/changelog:/debian/changelog:ro" \
+    -v "$out/debs:/debs:ro" -v "$out/SHA256SUMS:/SHA256SUMS:ro" \
+    -v "$scratch:/out" "$image" bash -euo pipefail <<'SIGN'
+export GNUPGHOME
+GNUPGHOME=$(mktemp -d)
+gpg --batch --passphrase '' --quick-generate-key 'VTium APT rehearsal' ed25519 sign 1d
+key=$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1=="fpr" {print $10}')
+printf '%s\n' "$key" > /out/fingerprint
+/scripts/stage-apt /debs /SHA256SUMS "$key" /out/repo "$suite"
+# Issue a correctly signed, expired version of the same index. Keep
+# the client clock and the metadata validity checks unchanged.
+release=/out/repo/dists/$suite/Release
+sed -e "s/^Date: .*/Date: $(LC_ALL=C date -Ru -d '8 days ago')/" \
+    -e "s/^Valid-Until: .*/Valid-Until: $(LC_ALL=C date -Ru -d '1 day ago')/" \
+    "$release" > /tmp/old
+gpg --batch --local-user "$key" --clearsign -o /out/expired /tmp/old
+
+gpg --batch --passphrase '' --quick-generate-key 'VTium APT successor' ed25519 sign 1d
+next=$(gpg --batch --with-colons --list-secret-keys 'VTium APT successor' | awk -F: '$1=="fpr" {print $10}')
+[[ $next =~ ^[A-F0-9]{40}$ && $key != "$next" ]]
+printf '%s\n' "$next" > /out/successor
+# Keep the Release date and contents identical across the handover.
+gpg --batch --export-options export-minimal --export "$next" > /out/next.gpg
+gpg --batch --local-user "$next" --clearsign -o /out/renewed "$release"
+# A stale or untested binary must stop the signer.
+cp -r /debs /tmp/changed
+printf X >> /tmp/changed/vtium_*.deb
+if /scripts/stage-apt /tmp/changed /SHA256SUMS "$key" /out/bad "$suite" 2>/tmp/report; then
+    echo 'The signer accepted a modified package' >&2
+    exit 1
+fi
+grep -F 'packages differ from the approved SHA256SUMS' /tmp/report
+test ! -e /out/bad
+# Even an approved digest cannot turn a renamed package into another one.
+cp /debs/vtium-terminfo_*.deb /tmp/changed/vtium_*.deb
+(cd /tmp/changed && sha256sum -- *.deb) > /tmp/renamed
+if /scripts/stage-apt /tmp/changed /tmp/renamed "$key" /out/bad "$suite" 2>/tmp/report; then
+    echo 'The signer accepted a renamed package' >&2
+    exit 1
+fi
+grep -F 'metadata mismatch' /tmp/report
+test ! -e /out/bad
+SIGN
+
+docker run -i -e "suite=$suite" --network none --rm -v "$scratch:/trial:ro" \
+    -v "$PWD/ci/check-runtime:/check-runtime:ro" "$image" bash -euo pipefail <<'CLIENT'
+export DEBIAN_FRONTEND=noninteractive LC_ALL=C
+cp -r /trial/repo /repo
+ring=/etc/apt/keyrings/vtium.gpg
+key=$(cat /trial/fingerprint)
+next=$(cat /trial/successor)
+source_pins() {
+    # All fingerprints share the same source-specific keyring.
+    cat > /etc/apt/sources.list.d/vtium.sources <<SOURCES
+Types: deb
+URIs: file:/repo
+Suites: $suite
+Components: main
+Architectures: amd64
+Signed-By: $ring $*
+SOURCES
+}
+
+# Require APT's diagnostic for each planted defect. A setup failure alone
+# cannot satisfy a negative test.
+reject() {
+    local message=$1
+    shift
+    if "$@" >/tmp/check.log 2>&1 || ! grep -Ei "$message" /tmp/check.log; then
+        cat /tmp/check.log >&2
+        echo "Expected rejection of $* matching $message" >&2
+        exit 1
+    fi
+}
+
+index=/repo/dists/$suite/InRelease
+grep '^Valid-Until: ' "$index"
+update=(apt-get update --error-on=any)
+refresh() {
+    "${update[@]}"
+    # Check which signature APT actually retained on a warm cache.
+    cmp "$index" /var/lib/apt/lists/*_InRelease
+}
+source_pins "$key"
+reject "Failed to parse keyring.*No such file|NO_PUBKEY ${key: -16}" "${update[@]}"
+install -D -m 0644 /repo/vtium.gpg "$ring"
+source_pins "$next"
+reject "No good signature from required signer: $next|GOODSIG ${key: -16}" "${update[@]}"
+source_pins "$key"
+sed -i 's/^Origin: .*/Origin: Changed/' "$index"
+reject 'bad signature|message has been manipulated|BADSIG' "${update[@]}"
+cp /trial/expired "$index"
+reject 'release file .* is expired' "${update[@]}"
+cp /trial/repo/dists/$suite/InRelease "$index"
+refresh
+
+# Test a planned handover with a warm index cache. A failed refresh
+# must stop the transaction even when the old list is still available.
+cp /trial/renewed "$index"
+reject "Missing key $next|NO_PUBKEY ${next: -16}" "${update[@]}"
+cat /trial/next.gpg >> "$ring"
+reject "No good signature from required signer: $key|GOODSIG ${next: -16}" "${update[@]}"
+source_pins "$key" "$next"
+refresh
+cp /trial/repo/dists/$suite/InRelease "$index"
+refresh
+cp /trial/renewed "$index"
+refresh
+source_pins "$next"
+cp /trial/repo/dists/$suite/InRelease "$index"
+reject "No good signature from required signer: $next|GOODSIG ${key: -16}" "${update[@]}"
+install -m 0644 /trial/next.gpg "$ring"
+reject "Missing key $key|NO_PUBKEY ${key: -16}" "${update[@]}"
+cp /trial/renewed "$index"
+refresh
+# Keep the package size unchanged so that APT checks the actual digest.
+console=(/repo/pool/vtium_*.deb)
+printf X | dd of="${console[0]}" bs=1 conv=notrunc status=none
+reject 'hash sum mismatch' apt-get install --no-install-recommends -y vtium
+cp /trial/repo/pool/vtium_*.deb /repo/pool/
+apt-get install --no-install-recommends -y vtium
+/check-runtime
+apt-get purge -y vtium vtium-terminfo
+test ! -e /usr/bin/vtium
+CLIENT
+(cd "$out/debs" && sha256sum --strict -c "$out/SHA256SUMS")
+echo 'test-apt: bootstrap, expiry, rotation, retry, signed install, runtime, purge and tamper checks passed.'

@@ -1,0 +1,36 @@
+#!/bin/bash
+# Only the draft job has release permissions. It neither edits an existing
+# release nor promotes a draft. See delivery.md.
+set -euo pipefail
+export LC_ALL=C
+# shellcheck source=ci/target
+source ci/target
+[[ $# == 1 && $GITHUB_REPOSITORY == "$repo" && $GITHUB_SHA == "$(git rev-parse HEAD)" &&
+   $GITHUB_REF == refs/heads/main && $GITHUB_EVENT_NAME == workflow_dispatch ]] || exit 1
+dir=$(mktemp -d)
+trap 'rm -rf -- "$dir"' EXIT
+
+# Reconstruct from the signed approval independently of the attestation job.
+ci/delivery assemble "$dir/assets"
+diff -r --no-dereference -- "$1" "$dir/assets"
+cd "$dir/assets"
+sha256sum -- * | jq -Rn '[inputs | split("  ") | {name:.[1], digest:("sha256:"+.[0])}] | sort_by(.name)' >../expected
+lookup() {
+    gh api --paginate "repos/$repo/releases?per_page=100" |
+        jq -es --arg tag "$tag" 'select(length>0 and all(.[];type=="array")) | [.[][]|select(.tag_name==$tag)]' >../existing
+}
+lookup
+if jq -e 'length==0' ../existing >/dev/null; then
+    flags=()
+    if [[ $upstream == *-alpha.* ]]; then flags+=(--prerelease); fi
+    gh release create "$tag" -R "$repo" --verify-tag --draft "${flags[@]}" \
+        --title "VTium $version for $target" \
+        --notes "Packages of vtium $upstream. Review the signed tag, delivery.json, checksums and attestations before publication." ./*
+    lookup
+fi
+jq -e --slurpfile expected ../expected 'length==1 and
+    (.[0].assets | map({name,digest}) | sort_by(.name))==$expected[0]' ../existing >/dev/null || {
+    echo 'Missing, duplicate, or changed release. Inspect the draft without replacing any files.' >&2
+    exit 1
+}
+echo "Verified the complete release set for $tag. Publication is separate."

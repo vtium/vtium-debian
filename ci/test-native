@@ -1,0 +1,35 @@
+#!/bin/bash
+# Run the shared guest driver from a pinned commit in a local vtium clone.
+set -euo pipefail
+if [[ $# != 6 && $# != 7 ]]; then
+    echo 'usage: ci/test-native VTIUM_CLONE IMAGE OLD_VERSION OLD_BUILD NEW_BUILD NEW_OUTPUT [SUITE]' >&2
+    exit 2
+fi
+ci=$(dirname "$(readlink -f "$0")")
+repo=$(realpath -e -- "$1")
+image=$(realpath -e -- "$2")
+old=$(realpath -e -- "$4")
+new=$(realpath -e -- "$5")
+read -r suite _ suffix < <("$ci/suite" "${7:-trixie}")
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+"$ci/native/driver" "$repo" "$work" "$suite"
+tools=$work/tools/tier3/native
+rustc --edition=2021 "$tools/check.rs" -o "$work/native"
+version=$(sed -n '1s/^vtium (\([^)]*\)).*/\1/p' "$ci/../debian/changelog")
+os=debian
+adapter=$ci/native
+if [[ $suite != trixie ]]; then
+    os=ubuntu
+    [[ $3 == *"$suffix" ]] || { echo "Expected a previous $suite build" >&2; exit 1; }
+    adapter=$work/adapter
+    mkdir "$adapter"
+    cp "$ci/native/$suite.sha256" "$adapter/image.sha256"
+    sed "s/@suite@/$suite/g" "$ci/native/ubuntu.in" > "$adapter/user-data.in"
+    sed "s/@suite@/$suite/g" "$ci/native/ubuntu-check" > "$adapter/packages"
+    cat "$ci/native/packages" >> "$adapter/packages"
+    version+=$suffix
+fi
+"$work/native" --drive "$os" "$tools" "$adapter" "$image" \
+    "$3" "$old/debs" "$old/SHA256SUMS" \
+    "$version" "$new/debs" "$new/SHA256SUMS" "$6"

@@ -1,0 +1,5 @@
+# Sourced on the offline guest before each phase.
+grep -Fxq 'VERSION_CODENAME=@suite@' /etc/os-release
+uname -r
+dpkg --compare-versions "$(uname -r)" ge 6.12
+dpkg-query -W needrestart

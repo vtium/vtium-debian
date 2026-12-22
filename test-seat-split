@@ -1,0 +1,60 @@
+#!/bin/bash
+# Rehearse a Debian upgrade and removal when the console is running in
+# seat mode with the privilege split. No commands touch the host's units.
+set -euo pipefail
+cd "$(dirname "$0")"
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+mkdir -p "$tmp/bin" "$tmp/units/getty.target.wants"
+for script in postinst prerm postrm; do
+	sed -e "s|/etc/systemd/system|$tmp/units|g" \
+	    -e "s|/var/lib/vtium|$tmp/vtium|g" \
+	    "debian/vtium.$script" >"$tmp/$script"
+done
+
+# The stand-in reports the running console only if the caller's glob
+# includes the unit. Neither a restart nor another claim is acceptable.
+cat > "$tmp/bin/systemctl" <<'SH'
+#!/bin/bash
+[[ $1 == list-units ]] || { echo "$*" >> "$UNEXPECTED"; exit 1; }
+for pattern in "$@"; do
+	if [[ vtium-seat-split@tty3.service == $pattern ]]; then
+		echo 'vtium-seat-split@tty3.service loaded active running'
+		break
+	fi
+done
+SH
+cat > "$tmp/bin/vtium" <<'SH'
+#!/bin/bash
+[[ $* == 'console disable --all' ]] || echo "$*" >> "$UNEXPECTED"
+# The console cannot give back a VT without systemd, so the link stays.
+exit 1
+SH
+printf '#!/bin/sh\nexit 1\n' >"$tmp/bin/vtium-config"
+chmod +x "$tmp"/bin/*
+export PATH="$tmp/bin:$PATH" UNEXPECTED="$tmp/unexpected"
+unit=/usr/lib/systemd/system/vtium-seat-split@.service
+ln -s "$unit" "$tmp/units/autovt@.service"
+ln -s "$unit" "$tmp/units/getty.target.wants/vtium-seat-split@tty3.service"
+
+failures=0
+check() {
+	if ! grep -Fq -- "$2" "$tmp/$1.log"; then
+		echo "FAIL $1 omitted $2"
+		failures=$((failures + 1))
+	fi
+}
+bash "$tmp/postinst" configure 0.1.0~alpha.13-1 > "$tmp/postinst.log"
+check postinst vtium-seat-split@tty3.service
+check postinst 'enable --seat --all'
+bash "$tmp/prerm" remove > "$tmp/prerm.log"
+check prerm vtium-seat-split@tty3.service
+bash "$tmp/postrm" remove > "$tmp/postrm.log"
+check postrm "$tmp/units/autovt@.service"
+check postrm "$tmp/units/getty.target.wants/vtium-seat-split@tty3.service"
+if [[ -s $UNEXPECTED ]]; then
+	cat "$UNEXPECTED" >&2
+	exit 1
+fi
+[[ $failures == 0 ]]
+echo 'ok   upgrade and removal report the split seat unit and its links'

@@ -1,0 +1,29 @@
+#!/bin/bash
+# The package revision and architecture also identify the release tag.
+# shellcheck disable=SC2034
+{
+    os=debian
+    read -r suite _ suffix < <(ci/suite "${VTIUM_SUITE:-trixie}") || exit 1
+    image_pin=ci/native/image.sha256
+    if [[ $suite != trixie ]]; then
+        os=ubuntu
+        image_pin=ci/native/$suite.sha256
+    fi
+    target=$os-$suite-amd64
+    repo=vtium/vtium-debian
+    allowed=ci/allowed_signers
+    upstream=$(awk -F/ '/^vtium-.*\.tar\.gz\t/ {print $(NF-1)}' sources.tsv)
+    version=$(sed -n '1s/^vtium (\([^)]*\)) trixie;.*/\1/p' debian/changelog)
+    native=${version%-*}
+    [[ v${native/\~/-} == "$upstream" ]] || exit 1
+    pairdir=build/debs
+    checksums=build/SHA256SUMS
+    [[ $upstream =~ ^v[0-9.]+(-alpha\.[0-9]+)?$ && $version =~ -[1-9][0-9]*$ ]] || exit 1
+    tag=$target-$upstream-${version##*-}
+    version+=$suffix
+    native_files=("vtium_${version}_amd64.deb" "vtium-terminfo_${version}_all.deb")
+    files=("${native_files[@]//\~/-}")
+    sign=(SHA256SUMS)
+    driver=$(sed -n 's/^driver=//p' ci/native/driver)
+    [[ $driver =~ ^[0-9a-f]{40}$ ]] || exit 1
+}
