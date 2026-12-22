@@ -1,5 +1,7 @@
 # VTium for Debian and Ubuntu
 
+For direct downloads, run `gpg --show-keys --fingerprint ci/release.gpg` and compare the full fingerprint with the **Debian and Ubuntu** entry in the [official package signing fingerprints](https://packages.vtium.org/#signing-keys). Stop if they differ. Verify the signature on `SHA256SUMS`, then check both packages against that file. See the [release checks](delivery.md).
+
 This repository is the Debian packaging of [vtium](https://github.com/vtium/vtium), a terminal for the Linux console that draws through KMS/DRM. It builds `.deb` files for Debian 13 (trixie) and later from each vtium release, the same way [vtium-arch](https://github.com/vtium/vtium-arch) builds vtium's Arch Linux packages. Debian 13 is the first release whose kernel, Linux 6.12, meets vtium's kernel floor. The [release procedure](delivery.md) checks all packages before staging a draft. [Testing a signed APT repository](apt.md) explains how to check the packages before publication.
 
 [The Ubuntu trials](ubuntu.md) build separate packages for Ubuntu 24.04 and 26.04. They use the same sources as Debian with a native compiler and APT index for each suite.

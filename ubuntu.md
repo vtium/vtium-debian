@@ -1,6 +1,6 @@
 # Test VTium packages on Ubuntu
 
-These are local trials. For the key that Debian and Ubuntu releases share, see [binary release verification](delivery.md). Use a separate output directory for every suite and revision.
+These are local trials. Before checking a release, compare the [public key](ci/release.gpg) with the **Debian and Ubuntu** entry in the [official package signing fingerprints](https://packages.vtium.org/#signing-keys). Follow [binary release verification](delivery.md). Use a separate output directory for every suite and revision.
 
 | Suite | Revision suffix | Compiler packages | Pinned amd64 VM image |
 |---|---|---|---|
