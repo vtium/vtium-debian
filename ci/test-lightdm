@@ -19,6 +19,10 @@ driver=ad59f958fe22c82c3e87e56376a211a74ea49aed
 git -C "$repo" archive "$driver" tools/tier3/native tools/tier3/t3_common.py \
     tools/tier3/t3_qemu.py tools/tier3/t3img.py | tar -x -C "$out"
 tools=$out/tools/tier3/native
+# The offline desktop installation can outlast a normal guest phase.
+# Change only the preparation timeout in this run's exported driver.
+grep -Fqx '        wait("A18-PASS", 900 if seed else 90)' "$tools/qemu.py"
+sed -i 's/900 if seed else 90/900 if seed or phase == "prepare" else 90/' "$tools/qemu.py"
 disk=$out/os.qcow2
 qemu-img create -f qcow2 -F qcow2 -b "$native/seed/os.qcow2" "$disk"
 for phase in prepare install reboot remove; do

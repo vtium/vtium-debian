@@ -26,7 +26,7 @@ jobs:
   # create-pull-request opens the pull request as the owner of the token it
   # is given. A pull request opened with the workflow's own GITHUB_TOKEN
   # starts no workflow, so build.yml would never build it, it would carry no
-  # gate, and nothing would stand between the bump and a published package.
+  # gate, and the maintainer would have no build result to review.
   # The watcher therefore needs BUMP_PAT, and it stops here when BUMP_PAT is
   # unset, rather than open a pull request that nothing checks.
   preflight:
@@ -154,7 +154,7 @@ jobs:
           body: |
             vtium published the release [${{ steps.up.outputs.tag }}](${{ steps.up.outputs.url }})${{ steps.up.outputs.prerelease == 'true' && ', a pre-release,' || '' }} and the packaging built ${{ steps.up.outputs.current }}. The watcher (`.github/workflows/update.yml`, which runs `./bump-release`) moves `sources.tsv` to the new release's source archive, vendor archive and crate manifest, with the SHA-256 values from the release's `SHA256SUMS`, adds the entry `${{ steps.up.outputs.version }}` to `debian/changelog`, and rewrites the tag in the README's table. It downloaded each new file and checked it against that SHA-256 and against the build provenance attestation vtium's release workflow made from the tag.
 
-            build.yml builds the packages from the new release with no network, runs lintian, and installs them in a fresh Debian 13. The watcher queues this pull request to merge once that build's gate passes, unless `ci/.no-auto-merge` holds it. After the merge, build.yml on main attaches the packages to a release of this repository named `${{ steps.up.outputs.tag }}`. A commit pushed onto this pull request stays: the watcher leaves a bump pull request alone once it carries a commit the watcher did not write.
+            build.yml builds the packages from the new release with no network, runs lintian, and installs them in a fresh Debian 13. The watcher queues this pull request to merge once that build's gate passes, unless `ci/.no-auto-merge` holds it. After the merge, the maintainer can request a candidate build. A draft requires a signed approval of the guest results and the exact package files. A commit pushed onto this pull request stays: the watcher leaves a bump pull request alone once it carries a commit the watcher did not write.
 
       # The pull request this run opened, or the open one it left alone.
       #
