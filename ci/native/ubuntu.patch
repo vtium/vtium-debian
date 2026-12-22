@@ -21,6 +21,35 @@
 -            _ => return Err("expected arch or debian".into()),
 +            _ => return Err("expected arch, debian or ubuntu".into()),
          };
+@@ -179,3 +187,3 @@
+ // the shell to login and from login to the console that owns tty3.
+-fn login<'a>(rows: &[&'a str], user: usize) -> Result<Login<'a>, String> {
++fn login<'a>(rows: &[&'a str], user: usize, noble: bool) -> Result<Login<'a>, String> {
+     let fields = rows[user].split_whitespace().collect::<Vec<_>>();
+@@ -183,4 +191,10 @@
+     let row = position(rows, "tester login process", |s| {
+-        matches!(s.split_whitespace().collect::<Vec<_>>().as_slice(),
+-            ["root", p, _, _, "login", "--", "tester"] if *p == login && pid(p))
++        match s.split_whitespace().collect::<Vec<_>>().as_slice() {
++            ["root", p, _, _, "login", "--", "tester"] => *p == login && pid(p),
++            // Noble keeps the original command and controlling terminal after login.
++            ["root", p, _, terminal, "/bin/login", "-p"] if noble => {
++                *p == login && pid(p) && *terminal == tty
++            }
++            _ => false,
++        }
+     })?;
+@@ -308,3 +322,4 @@
+             }
+-            let session = login(rows, user)?;
++            let noble = os == "ubuntu" && new.native.ends_with("~ubuntu24.04");
++            let session = login(rows, user, noble)?;
+             if phase == "login" {
+@@ -332,3 +347,3 @@
+             );
+-            if session != login(next, shell_row(next, false)?)?
++            if session != login(next, shell_row(next, false)?, noble)?
+                 || lines[before] != format!("before {ids}")
 --- a/drive.rs
 +++ b/drive.rs
 @@ -84,4 +84,4 @@
