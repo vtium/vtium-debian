@@ -1,3 +1,9 @@
+vtium (0.1.0~alpha.18-1) trixie; urgency=medium
+
+  * Build vtium v0.1.0-alpha.18, in place of v0.1.0-alpha.17.
+
+ -- Aaron Bockelie <aaronsb@gmail.com>  Mon, 21 Dec 2026 21:20:24 -0600
+
 vtium (0.1.0~alpha.17-1) trixie; urgency=medium
 
   * Build vtium v0.1.0-alpha.17, in place of v0.1.0-alpha.13.

@@ -8,7 +8,7 @@ This repository is the Debian packaging of [vtium](https://github.com/vtium/vtiu
 
 | Package | What it installs | What it builds from |
 |---|---|---|
-| `vtium` | the console for a desktop or laptop, with the features `images logind gpu bidi libseat filters scroll-pan split session-processes`, the GPU path on by default, `vtium-config`, `vtium-clipboard`, the image and font helpers, vtium's font files and the font sets in `/etc/vtium/fonts`, the same build as vtium-arch's `vtium` | a release: the tag `v0.1.0-alpha.17`, from its source archive and its vendor archive |
+| `vtium` | the console for a desktop or laptop, with the features `images logind gpu bidi libseat filters scroll-pan split session-processes`, the GPU path on by default, `vtium-config`, `vtium-clipboard`, the image and font helpers, vtium's font files and the font sets in `/etc/vtium/fonts`, the same build as vtium-arch's `vtium` | a release: the tag `v0.1.0-alpha.18`, from its source archive and its vendor archive |
 | `vtium-terminfo` | vtium's terminfo entry `xterm-vtium` and its alias `vtium`, which `vtium` depends on, and which a machine that reaches a vtium console over ssh installs alone | the same release |
 
 The packages are built for amd64. vtium-arch's other recipes, the smallest console (minspec), the builds from vtium's `main` and `vtium-fonts`, have no Debian package yet.
