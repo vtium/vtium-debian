@@ -1,6 +1,8 @@
 #!/bin/bash
 # Rehearse a Debian upgrade and removal when the console is running in
 # seat mode with the privilege split. No commands touch the host's units.
+# The upgrade also has to activate the new resources through vtium itself,
+# because vtium-config is a package that may be missing.
 set -euo pipefail
 cd "$(dirname "$0")"
 tmp=$(mktemp -d)
@@ -26,11 +28,16 @@ done
 SH
 cat > "$tmp/bin/vtium" <<'SH'
 #!/bin/bash
+if [[ $* == activate-shipped ]]; then
+	echo 'activated /usr/share/vtium/shaders/new.vtshader'
+	exit
+fi
 [[ $* == 'console disable --all' ]] || echo "$*" >> "$UNEXPECTED"
 # The console cannot give back a VT without systemd, so the link stays.
 exit 1
 SH
-printf '#!/bin/sh\nexit 1\n' >"$tmp/bin/vtium-config"
+# shellcheck disable=SC2016 # the stand-in expands $* and $UNEXPECTED
+printf '#!/bin/sh\necho "vtium-config $*" >>"$UNEXPECTED"\nexit 1\n' >"$tmp/bin/vtium-config"
 chmod +x "$tmp"/bin/*
 export PATH="$tmp/bin:$PATH" UNEXPECTED="$tmp/unexpected"
 unit=/usr/lib/systemd/system/vtium-seat-split@.service
@@ -47,6 +54,8 @@ check() {
 bash "$tmp/postinst" configure 0.1.0~alpha.13-1 > "$tmp/postinst.log"
 check postinst vtium-seat-split@tty3.service
 check postinst 'enable --seat --all'
+check postinst '==> vtium activated the resources this version newly ships:'
+check postinst '      activated /usr/share/vtium/shaders/new.vtshader'
 bash "$tmp/prerm" remove > "$tmp/prerm.log"
 check prerm vtium-seat-split@tty3.service
 bash "$tmp/postrm" remove > "$tmp/postrm.log"
@@ -58,3 +67,4 @@ if [[ -s $UNEXPECTED ]]; then
 fi
 [[ $failures == 0 ]]
 echo 'ok   upgrade and removal report the split seat unit and its links'
+echo 'ok   an upgrade activates the new resources with vtium activate-shipped'
