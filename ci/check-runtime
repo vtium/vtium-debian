@@ -37,6 +37,15 @@ owns() {
 # as_user COMMAND...: vtium-config refuses to run as root.
 as_user() { setpriv --reuid nobody --regid nogroup --clear-groups env HOME=/tmp "$@"; }
 
+# Every license file that the package's copyright file names is here. Ubuntu
+# has fewer texts in /usr/share/common-licenses than Debian.
+grep -oE '/usr/share/(common-)?licenses/[^ ]*[^ .,]' "/usr/share/doc/$package/copyright" | sort -u | while read -r path; do
+	if [[ ! -e $path ]]; then
+		echo "The copyright file of $package names $path, which is not here" >&2
+		exit 1
+	fi
+done
+
 case $package in
 vtium-config)
 	owns vtium-config /usr/bin/{vtium-config,vtcfg} /usr/share/man/man1/{vtium-config,vtcfg}.1.gz \
