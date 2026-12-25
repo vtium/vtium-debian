@@ -49,6 +49,14 @@ Use `noble` for Ubuntu 24.04 or `resolute` for Ubuntu 26.04. The command checks 
 - `routes.tsv` maps each pool path to an immutable GitHub asset URL and its SHA-256 digest. Verify these against the approved release. Preserve earlier mappings when adding a new revision.
 - `vtium-SUITE.sources` carries the suite and the armored public key in [Signed-By](https://manpages.debian.org/trixie/apt/apt-secure.8.en.html). This limits trust to that source. The address is reserved for the public service. Leave the file off users’ systems until the service is available.
 
+To list vtium-config and vtium-tools in the same index, add each package and the folder with its own release downloads:
+
+```sh
+ci/prepare-apt "$DOWNLOADS" "$OUTPUT" trixie vtium-config "$CONFIG_DOWNLOADS" vtium-tools "$TOOLS_DOWNLOADS"
+```
+
+The command checks each release's signed list and names each package by its own version. Keep all three in every index after alpha 19, because `vtium` recommends the other two.
+
 No private key is needed to prepare these files. On the trusted signing machine, check the approved inventory before signing each Release as InRelease. Verify the signature and compare the signed text with the approved Release. Keep the signing key off the web server and CI runners. Repeat preparation and signing before expiry even if the packages have stayed the same.
 
 Stage only the signed metadata, source files and exact redirects. Test key rejection, installation, upgrade and removal on a clean client before offering the source. A failed renewal must leave the previous files intact. Stop on an expired index and retain the one-time downloads.

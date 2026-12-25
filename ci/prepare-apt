@@ -1,20 +1,25 @@
 #!/bin/bash
 # Prepare a reviewable index from one published release. This step has no signer.
+# Each source package has releases of its own. To index the others too, name
+# each with the folder of its downloads.
 set -euo pipefail
 export LC_ALL=C
 umask 022
-[[ $# == 3 ]] || { echo 'usage: ci/prepare-apt DOWNLOADS NEW-DIRECTORY SUITE' >&2; exit 2; }
-src=$(realpath -e "$1")
-[[ -d $src && ! -e $2 && ! -L $2 ]]
+[[ $# -ge 3 && $(($# % 2)) == 1 ]] || { echo 'usage: ci/prepare-apt DOWNLOADS NEW-DIRECTORY SUITE [PACKAGE DOWNLOADS]...' >&2; exit 2; }
+[[ ! -e $2 && ! -L $2 ]]
+packages=(vtium)
+folders=("$(realpath -e "$1")")
 dest=$(realpath "$2")
 top=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 read -r suite _ suffix < <("$top/ci/suite" "$3")
-version=$(sed -n '1s/^vtium (\([^)]*\)).*/\1/p' "$top/debian/changelog")
-[[ $version =~ ^[0-9.]+(~alpha\.[0-9]+)?-[1-9][0-9]*$ ]]
+shift 3
+while [[ $# != 0 ]]; do
+    packages+=("$1")
+    folders+=("$(realpath -e "$2")")
+    shift 2
+done
 os=ubuntu
 if [[ $suite == trixie ]]; then os=debian; fi
-tag="$os-$suite-amd64-v${version/\~/-}"
-version+=$suffix
 work=$(mktemp -d -- "$dest.tmp.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
@@ -23,27 +28,38 @@ mkdir -m 700 "$GNUPGHOME"
 key=4111C82BF418862DA67D0FDCF2011DB95923FD48
 gpg --batch --no-options --no-autostart --import "$top/ci/release.gpg"
 test "$(gpg --no-options --batch --with-colons --list-keys | awk -F: '$1=="fpr"{print $10}')" = "$key"
-for f in SHA256SUMS SHA256SUMS.sig; do
-    [[ -f "$src/$f" && ! -L "$src/$f" ]]
-    cp -- "$src/$f" .
-done
-gpg --batch --no-options --no-auto-key-retrieve --status-fd=1 --verify SHA256SUMS.sig SHA256SUMS >status
-grep -q "^\[GNUPG:\] VALIDSIG $key " status
 mkdir native
-# Never use paths supplied by a download. GitHub replaces tildes in asset names.
-for pair in vtium:amd64 vtium-terminfo:all; do
-    file="${pair%:*}_${version}_${pair#*:}.deb"
-    asset=${file//\~/-}
-    [[ -f "$src/$asset" && ! -L "$src/$asset" ]]
-    cp -- "$src/$asset" "native/$file"
-    hash=$(sha256sum <"native/$file" | cut -c1-64)
-    printf '%s  %s\n' "$hash" "$asset" >>actual
-    printf '%s  %s\n' "$hash" "$file" >>native-sums
-    printf 'pool/%s\thttps://github.com/vtium/vtium-debian/releases/download/%s/%s\t%s\n' \
-        "$file" "$tag" "$asset" "$hash" >>routes.tsv
+for i in "${!packages[@]}"; do
+    package=${packages[i]}
+    src=${folders[i]}
+    read -r folder binaries < <("$top/ci/package" "$package")
+    version=$(sed -n "1s/^$package (\([^)]*\)).*/\1/p" "$top/$folder/debian/changelog")
+    [[ $version =~ ^[0-9.]+(~alpha\.[0-9]+)?-[1-9][0-9]*$ ]]
+    tag="$os-$suite-amd64-v${version/\~/-}"
+    if [[ $package != vtium ]]; then tag="$os-$suite-amd64-$package-v${version/\~/-}"; fi
+    version+=$suffix
+    for f in SHA256SUMS SHA256SUMS.sig; do
+        [[ -f "$src/$f" && ! -L "$src/$f" ]]
+        cp -- "$src/$f" .
+    done
+    gpg --batch --no-options --no-auto-key-retrieve --status-fd=1 --verify SHA256SUMS.sig SHA256SUMS >status
+    grep -q "^\[GNUPG:\] VALIDSIG $key " status
+    : >actual
+    # Never use paths supplied by a download. GitHub replaces tildes in asset names.
+    for pair in $binaries; do
+        file="${pair%:*}_${version}_${pair#*:}.deb"
+        asset=${file//\~/-}
+        [[ -f "$src/$asset" && ! -L "$src/$asset" ]]
+        cp -- "$src/$asset" "native/$file"
+        hash=$(sha256sum <"native/$file" | cut -c1-64)
+        printf '%s  %s\n' "$hash" "$asset" >>actual
+        printf '%s  %s\n' "$hash" "$file" >>native-sums
+        printf 'pool/%s\thttps://github.com/vtium/vtium-debian/releases/download/%s/%s\t%s\n' \
+            "$file" "$tag" "$asset" "$hash" >>routes.tsv
+    done
+    sort actual | cmp - SHA256SUMS
 done
-sort actual | cmp - SHA256SUMS
-"$top/ci/stage-apt" --index-only "$work/native" "$work/native-sums" "$work/metadata" "$suite"
+VTIUM_PACKAGES="${packages[*]}" "$top/ci/stage-apt" --index-only "$work/native" "$work/native-sums" "$work/metadata" "$suite"
 mv routes.tsv metadata/
 {
     printf 'Types: deb\nURIs: https://packages.vtium.org/apt\nSuites: %s\n' "$suite"
