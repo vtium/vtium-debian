@@ -214,14 +214,21 @@ EOF
 # The console activates newly shipped resources after an upgrade. A
 # failed activation leaves the upgrade free to finish. Show what the
 # console reports, indented and wrapped to fit 78 columns.
+#
+# Status 0 means one of three things: new resources are active, there was
+# nothing to do, or vtium does not use batch.conf and left it alone. vtium
+# prints nothing in the second case. Status 1 can come after batch.conf
+# changed, when only the record of the shipped files could not be written.
+# So the heading says what ran, and vtium's own words say what came of it.
 _vtium_activate_shipped() {
 	local said status=0
 	said=$(vtium activate-shipped 2>&1) || status=$?
 	[ -n "$said" ] || return 0
+	printf '%s\n' "==> vtium activate-shipped, which activates the resources that a new"
 	if [ "$status" = 0 ]; then
-		printf '%s\n' "==> vtium activated the resources this version newly ships:"
+		printf '%s\n' "    version brings, said:"
 	else
-		printf '%s\n' "==> vtium could not activate the resources this version newly ships:"
+		printf '%s\n' "    version brings, failed. It said:"
 	fi
 	printf '%s\n' "$said" | fold -s -w 72 | sed -e 's/ *$//' -e 's/^/      /'
 	return 0

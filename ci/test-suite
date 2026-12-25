@@ -169,7 +169,7 @@ got() { [[ $(version "$1") == - ]] && echo no || echo yes; }
 lacks vtium-tools-vt
 cmp /tmp/vtium.conf /etc/vtium/vtium.conf || fail 'vtium.conf changed'
 if [[ $(version vtium) == "$new" ]]; then
-    grep -A8 'activated the resources' /tmp/log | sed 's/^/    /' || fail 'the upgrade did not run vtium activate-shipped'
+    grep -A9 '^==> vtium activate-shipped, which' /tmp/log | sed 's/^/    /' || fail 'the upgrade did not run vtium activate-shipped'
     cmp /tmp/batch.conf /etc/vtium/batch.conf.bak || fail 'batch.conf.bak is not the earlier batch.conf'
     head -n "$(wc -l </tmp/batch.conf)" /etc/vtium/batch.conf | cmp - /tmp/batch.conf || fail 'batch.conf lost a line'
     grep -Fxq /usr/share/vtium/shaders/roll.vtshader /etc/vtium/batch.conf || fail 'batch.conf lacks the new shaders'
