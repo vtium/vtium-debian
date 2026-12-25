@@ -1,0 +1,232 @@
+#!/bin/bash
+# Installs the packages of vtium, vtium-config and vtium-tools together, in
+# fresh containers, the ways people install and upgrade them.
+#
+#   ci/test-suite DEBS [trixie|noble|resolute]
+#
+# DEBS holds every .deb of the three source packages for the suite. The old
+# packages are the published ones of 0.1.0~alpha.18, the last vtium that held
+# vtium-config and vtium-clipboard. The test downloads them from this
+# repository's release into prepare-source's cache, $VTIUM_DEBIAN_CACHE when
+# that is set, and checks them against ci/release.gpg every time.
+#
+# The packages come from apt repositories on the container's disk, one with
+# the old packages and one with the new. Their Release files name the origin
+# that the public repository names. The containers use the network for the
+# distribution's own packages. The last line says that every check passed, and
+# ci/delivery looks for it.
+set -euo pipefail
+export LC_ALL=C
+[[ $# = 1 || $# = 2 ]] || { echo 'usage: ci/test-suite DEBS [SUITE]' >&2; exit 2; }
+debs=$(realpath -e -- "$1")
+cd "$(dirname "$(readlink -f "$0")")/.."
+read -r suite base suffix < <(ci/suite "${2:-trixie}")
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+
+os=ubuntu
+[[ $suite != trixie ]] || os=debian
+last=0.1.0~alpha.18-1
+tag=$os-$suite-amd64-v${last/\~/-}
+downloads=${VTIUM_DEBIAN_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/vtium-debian/sources}/$tag
+mkdir -p "$downloads"
+# download NAME: the file of the old release, taken once.
+download() {
+    [[ ! -f $downloads/$1 ]] || return 0
+    curl -fsSL --proto =https --retry 3 --connect-timeout 30 --max-time 900 -o "$work/part" \
+        "https://github.com/vtium/vtium-debian/releases/download/$tag/$1"
+    mv "$work/part" "$downloads/$1"
+}
+mkdir "$work/context" "$work/context/old" "$work/context/new" "$work/keyring"
+download SHA256SUMS
+download SHA256SUMS.sig
+gpgv --homedir "$work/keyring" --keyring "$PWD/ci/release.gpg" "$downloads/SHA256SUMS.sig" "$downloads/SHA256SUMS"
+for file in "vtium_$last${suffix}_amd64.deb" "vtium-terminfo_$last${suffix}_all.deb"; do
+    asset=${file//\~/-}
+    download "$asset"
+    cp "$downloads/$asset" "$work/context/old/$file"
+    grep -Fx "$(sha256sum <"$work/context/old/$file" | cut -c1-64)  $asset" "$downloads/SHA256SUMS"
+done
+cp -- "$debs"/*.deb "$work/context/new/"
+cp ci/check-runtime "$work/context/"
+
+# What the containers share.
+cat >"$work/context/suite-lib" <<'LIB'
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive LC_ALL=C
+use() { echo "deb [trusted=yes] file:/repo/$1 ./" >/etc/apt/sources.list.d/vtium.list; apt-get update -qq --error-on=any; }
+new=$(dpkg-deb -f /repo/new/vtium_*.deb Version)
+old=$(dpkg-deb -f /repo/old/vtium_*.deb Version)
+fail() { echo "FAIL $scenario: $*" >&2; [[ ! -f /tmp/log ]] || tail -60 /tmp/log >&2; exit 1; }
+# The version of PACKAGE as dpkg has it installed, or -.
+version() {
+    local line
+    line=$(dpkg-query -W -f '${db:Status-Status} ${Version}' "$1" 2>/dev/null) || line=
+    [[ $line == 'installed '* ]] && echo "${line#* }" || echo -
+}
+has() { local p; for p; do [[ $(version "$p") != - ]] || fail "$p is not installed"; done; }
+lacks() { local p; for p; do [[ $(version "$p") == - ]] || fail "$p is installed"; done; }
+quiet() { "$@" >/tmp/log 2>&1 || fail "$* ended with $?"; }
+LIB
+cat >"$work/context/Dockerfile" <<'DOCKERFILE'
+ARG BASE
+FROM ${BASE} AS tools
+ARG SUITE
+RUN printf 'Acquire::Retries "3";\nAcquire::http::Timeout "30";\n' >/etc/apt/apt.conf.d/80network \
+ && apt-get update --error-on=any \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends apt-utils unattended-upgrades
+COPY . /repo/
+RUN cd /repo && mv check-runtime suite-lib / && for r in old new; do \
+      (cd $r && apt-ftparchive packages . >Packages && apt-ftparchive \
+        -o APT::FTPArchive::Release::Origin=vtium -o APT::FTPArchive::Release::Suite="$SUITE" \
+        -o APT::FTPArchive::Release::Codename="$SUITE" release . >/tmp/Release && mv /tmp/Release .) || exit 1; \
+    done
+# Most of what the tests install, so that they wait less for the network.
+RUN echo 'deb [trusted=yes] file:/repo/new ./' >/etc/apt/sources.list.d/vtium.list \
+ && apt-get update --error-on=any && apt-get install -y --download-only vtium \
+ && apt-get install -y --download-only --no-install-recommends vt
+
+# A machine that installed the last release the usual way.
+FROM tools AS last
+RUN echo 'deb [trusted=yes] file:/repo/old ./' >/etc/apt/sources.list.d/vtium.list \
+ && apt-get update --error-on=any && DEBIAN_FRONTEND=noninteractive apt-get install -y vtium
+RUN echo 'deb [trusted=yes] file:/repo/new ./' >/etc/apt/sources.list.d/vtium.list \
+ && apt-get update --error-on=any && apt-get dist-upgrade -y --download-only
+DOCKERFILE
+tools=$(docker build -q --build-arg "BASE=$base" --build-arg "SUITE=$suite" --target tools "$work/context")
+installed=$(docker build -q --build-arg "BASE=$base" --build-arg "SUITE=$suite" --target last "$work/context")
+
+# scenario IMAGE NAME [VARIABLE=VALUE...]: runs the script on standard input
+# in a container of its own.
+scenario() {
+    local image=$1 name=$2 extra=() v
+    shift 2
+    for v; do extra+=(-e "$v"); done
+    echo "=== $suite: $name"
+    docker run -i --rm -e "scenario=$name" "${extra[@]}" "$image" bash -c 'source /suite-lib; source /dev/stdin'
+}
+
+scenario "$tools" 'the console alone, with --no-install-recommends' <<'TEST'
+use new
+quiet apt-get install -y --no-install-recommends vtium
+has vtium vtium-terminfo
+lacks vtium-config vtium-tools vtium-tools-vt
+printf '# written by hand\nfont-name=terminus\nno-hwaccel\n' >/etc/vtium/vtium.conf
+quiet /check-runtime
+status=0
+said=$(vtium config 2>&1) || status=$?
+echo "vtium config, without vtium-config, ends with $status and says: $said"
+[[ $status == 1 && $said == *vtium-config* ]] || fail 'vtium config does not name vtium-config'
+echo 'no-such-setting=1' >>/etc/vtium/vtium.conf
+if vtium check-config >/tmp/log 2>&1; then fail 'check-config accepts a setting that does not exist'; fi
+TEST
+
+scenario "$tools" 'the default installation, then removal and purge' <<'TEST'
+use new
+quiet apt-get install -y vtium
+has vtium vtium-terminfo vtium-config vtium-tools libgbm1
+lacks vtium-tools-vt
+quiet /check-runtime
+quiet /check-runtime vtium-config
+test ! -e /usr/bin/vt
+quiet apt-get install -y vtium-tools-vt
+quiet /check-runtime vtium-tools
+echo 'font-name=terminus' >/etc/vtium/vtium.conf
+quiet apt-get remove -y vtium
+lacks vtium vtium-config
+has vtium-tools
+quiet apt-get purge -y vtium vtium-config vtium-terminfo vtium-tools vtium-tools-vt
+lacks vtium vtium-config vtium-terminfo vtium-tools vtium-tools-vt
+[[ $(cat /etc/vtium/vtium.conf) == font-name=terminus ]] || fail 'the purge took the vtium.conf written by hand'
+left=$(find /usr /etc /var/lib \( -name '*vtium*' -o -name 'vtcfg*' -o -name vticlip \) ! -path '/var/lib/apt/*' ! -path /etc/apt/sources.list.d/vtium.list)
+echo "left after the purge: ${left//$'\n'/ }"
+[[ $left == $'/etc/vtium\n/etc/vtium/vtium.conf' ]] || fail 'the purge left more than the vtium.conf written by hand'
+TEST
+
+# Each way of upgrading, on a machine with a vtium.conf and a batch.conf of
+# its own. The last lines of each scenario say what arrived. The console alone
+# arriving is no failure, but the table is what the release notes repeat.
+upgrade() {
+    local name=$1 command=$2 config=$3 tools=$4
+    scenario "$installed" "upgrade from $last with $name" "command=$command" "config=$config" "tools=$tools" <<'TEST'
+[[ $(version vtium) == "$old" ]] || fail 'the old vtium is not installed'
+owned=$(dpkg -S /usr/bin/{vtium-config,vtcfg,vtium-clipboard,vticlip})
+[[ $(grep -c '^vtium: ' <<<"$owned") == 4 ]] || fail 'the old vtium does not hold the four commands'
+printf '# mine\nfont-name=terminus\nno-hwaccel\n' >/etc/vtium/vtium.conf
+# Every font of the package, no shader, and one shader turned off.
+{ echo '# my list'; ls /usr/share/vtium/fonts/*; echo '-/usr/share/vtium/shaders/glow.vtshader'; } >/etc/vtium/batch.conf
+cp /etc/vtium/vtium.conf /etc/vtium/batch.conf /tmp/
+use new
+status=0
+eval "$command" >/tmp/log 2>&1 || status=$?
+[[ $status == 0 ]] || fail "$command ended with $status"
+if grep -E 'trying to overwrite|dpkg: error|Errors were' /tmp/log; then fail 'dpkg complains'; fi
+grep -E '^(The following|Recommended|Suggested|  [a-z]|Not upgrading|Upgrading|Installing|[0-9]+ upgraded|Packages that)|not upgraded|kept back|No packages found|Summary' /tmp/log | sed 's/^/    /' || true
+for p in vtium vtium-terminfo vtium-config vtium-tools vtium-tools-vt; do printf 'after: %-15s %s\n' "$p" "$(version "$p")"; done
+got() { [[ $(version "$1") == - ]] && echo no || echo yes; }
+[[ $(got vtium-config) == "$config" ]] || fail "vtium-config arrived: $(got vtium-config), expected $config"
+[[ $(got vtium-tools) == "$tools" ]] || fail "vtium-tools arrived: $(got vtium-tools), expected $tools"
+lacks vtium-tools-vt
+cmp /tmp/vtium.conf /etc/vtium/vtium.conf || fail 'vtium.conf changed'
+if [[ $(version vtium) == "$new" ]]; then
+    grep -A8 'activated the resources' /tmp/log | sed 's/^/    /' || fail 'the upgrade did not run vtium activate-shipped'
+    cmp /tmp/batch.conf /etc/vtium/batch.conf.bak || fail 'batch.conf.bak is not the earlier batch.conf'
+    head -n "$(wc -l </tmp/batch.conf)" /etc/vtium/batch.conf | cmp - /tmp/batch.conf || fail 'batch.conf lost a line'
+    grep -Fxq /usr/share/vtium/shaders/roll.vtshader /etc/vtium/batch.conf || fail 'batch.conf lacks the new shaders'
+    if grep -Fx /usr/share/vtium/shaders/glow.vtshader /etc/vtium/batch.conf; then fail 'a shader that was turned off is on'; fi
+    quiet vtium check-config
+    [[ $config == yes || ! -e /usr/bin/vtium-config ]] || fail '/usr/bin/vtium-config is left'
+    if [[ $config == no ]]; then echo "vtium config now says: $(vtium config 2>&1 || true)"; fi
+    # The command that brings the rest, whatever the upgrade did.
+    quiet apt-get install -y vtium-config vtium-tools vtium-tools-vt
+    quiet /check-runtime
+    quiet /check-runtime vtium-config
+    quiet /check-runtime vtium-tools
+else
+    [[ $(version vtium) == "$old" ]] || fail 'vtium is neither the old nor the new one'
+    cmp /tmp/batch.conf /etc/vtium/batch.conf || fail 'batch.conf changed'
+fi
+audit=$(dpkg --audit)
+[[ -z $audit ]] || fail "dpkg --audit says $audit"
+TEST
+}
+allow='echo '\''Unattended-Upgrade::Origins-Pattern { "origin=vtium"; };'\'' >/etc/apt/apt.conf.d/99vtium; '
+upgrade 'apt upgrade' 'apt -y upgrade' yes yes
+upgrade 'apt upgrade, with recommended packages turned off' 'apt -y -o APT::Install-Recommends=false upgrade' no no
+upgrade 'apt full-upgrade' 'apt -y full-upgrade' yes yes
+upgrade 'apt-get upgrade' 'apt-get -y upgrade' no no
+upgrade 'apt-get dist-upgrade' 'apt-get -y dist-upgrade' yes yes
+upgrade 'apt-get install --only-upgrade' 'apt-get -y install --only-upgrade vtium vtium-terminfo' yes yes
+upgrade 'the two downloaded files' 'apt-get -y install --no-install-recommends /repo/new/vtium-terminfo_*.deb /repo/new/vtium_*.deb' no no
+upgrade 'unattended-upgrades as installed' 'unattended-upgrade -v' no no
+upgrade 'unattended-upgrades, with vtium allowed' "${allow}unattended-upgrade -v" yes yes
+
+scenario "$tools" 'another package owns /usr/bin/vt' <<'TEST'
+use new
+quiet apt-get install -y --no-install-recommends vt
+before=$(sha256sum /usr/bin/vt)
+quiet apt-get install -y vtium
+has vtium vtium-config vtium-tools vt
+lacks vtium-tools-vt
+[[ $(sha256sum /usr/bin/vt) == "$before" && $(dpkg -S /usr/bin/vt) == 'vt: /usr/bin/vt' ]] || fail '/usr/bin/vt changed'
+apt-get install -y --no-install-recommends vtium-tools-vt >/tmp/log 2>&1 || fail 'vtium-tools-vt does not replace vt when asked for'
+grep -iA1 'REMOV' /tmp/log | sed 's/^/    /'
+lacks vt
+quiet /check-runtime vtium-tools
+quiet apt-get install -y --no-install-recommends vt
+lacks vtium-tools-vt
+has vtium-tools
+
+# A package from elsewhere, which no Conflicts field here can name.
+quiet apt-get purge -y vt
+mkdir -p /tmp/other/DEBIAN /tmp/other/usr/bin
+echo other >/tmp/other/usr/bin/vt
+printf 'Package: other-vt\nVersion: 1\nArchitecture: all\nMaintainer: x <x@example.org>\nDescription: x\n' >/tmp/other/DEBIAN/control
+dpkg-deb -b --root-owner-group /tmp/other /tmp/other.deb >/dev/null
+quiet apt-get purge -y vtium vtium-config vtium-tools
+quiet dpkg -i /tmp/other.deb
+quiet apt-get install -y --no-install-recommends vtium vtium-config vtium-tools
+[[ $(cat /usr/bin/vt) == other ]] || fail '/usr/bin/vt of another package changed'
+TEST
+
+echo "test-suite: every check passed on $suite."
