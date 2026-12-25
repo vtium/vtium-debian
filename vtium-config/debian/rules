@@ -1,0 +1,71 @@
+#!/usr/bin/make -f
+# Builds the package vtium-config from a tree that prepare-source laid out:
+# vtium-config's release source, its vendor archive unpacked over it, and the
+# manifest of the crates in debian/sources. The build needs no network.
+#
+# vtium-config's Makefile builds the program and stages every file, so which
+# file goes where lives in its tree. PREFIX=/usr is where vtium-config looks
+# for vtium's programs, /usr/bin/vtium and /usr/bin/vtium-font-helper.
+#
+# VTIUM_HWACCEL and VTIUM_DISPLAY_BUFFERS are the defaults that this
+# repository's vtium is built with, HWACCEL and DISPLAY_BUFFERS in its
+# debian/rules. vtium-config is built with the same two, so that it shows the
+# defaults the installed console has.
+#
+# RUSTFLAGS maps the build tree's path, which the program keeps in its panic
+# messages, to /usr/src/vtium-config-VERSION, so the package names no path of
+# the machine that built it.
+#
+# debian/clean lists what dh_clean removes.
+
+include /usr/share/dpkg/pkg-info.mk
+
+export CARGO_HOME := $(CURDIR)/debian/cargo-home
+export CARGO_TARGET_DIR := $(CURDIR)/target
+export CARGO_NET_OFFLINE := true
+export GIT_CEILING_DIRECTORIES := $(CURDIR)/..
+export RUSTFLAGS := --remap-path-prefix=$(CURDIR)=/usr/src/vtium-config-$(DEB_VERSION_UPSTREAM)
+export VTIUM_HWACCEL := on
+export VTIUM_DISPLAY_BUFFERS := 3
+
+STAGED := debian/vtium-config
+LICENSES := $(STAGED)/usr/share/licenses/vtium-config
+
+%:
+	dh $@
+
+override_dh_auto_configure:
+	debian/check-copyright debian/sources/vtium-config-*-dependencies.tsv
+
+override_dh_auto_build:
+	$(MAKE) build
+
+# vtium-config's tests run in its own repository on every change, and need
+# vtium's. The package build runs the built program instead.
+override_dh_auto_test:
+	target/release/vtium-config --version
+
+# The license files go where vtium's package keeps its own. The program holds
+# vtium's crates, so vtium's LICENSE and COPYING come with it, and the texts
+# that COPYING names for the parts this program holds: the fonts' license,
+# tiny-skia's, and the list of the sentences from Tatoeba with their authors.
+override_dh_auto_install:
+	$(MAKE) install DESTDIR=$(CURDIR)/$(STAGED) PREFIX=/usr
+	install -Dm644 -t $(LICENSES) LICENSE NOTICES vendor/vtium-LICENSE vendor/vtium-COPYING \
+		vendor/vtium-font/data/OFL-1.1.txt vendor/vtium-font-helper/licenses/tiny-skia-LICENSE
+	install -Dm644 vendor/vtium-script-samples/NOTICE $(LICENSES)/script-samples-NOTICE
+	install -Dm644 -t $(STAGED)/usr/share/doc/vtium-config \
+		debian/sources/vtium-config-*-dependencies.tsv
+
+override_dh_auto_clean:
+
+# cargo's release profile keeps no debug information, so a -dbgsym package
+# would hold nothing.
+override_dh_strip:
+	dh_strip --no-automatic-dbgsym
+
+# dh_clean deletes every file named *.orig, and each crate in vendor/ keeps
+# a Cargo.toml.orig that the crate's .cargo-checksum.json lists, so cargo
+# refuses a crate that lost it.
+override_dh_clean:
+	dh_clean -XCargo.toml.orig
