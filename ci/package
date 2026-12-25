@@ -1,0 +1,24 @@
+#!/bin/bash
+# Shared by the scripts that work on one source package: its folder in this
+# repository, and each binary package it makes with its architecture. Every
+# source package builds from the releases of the repository of its own name,
+# https://github.com/vtium/NAME.
+set -euo pipefail
+name=${1:-vtium}
+case "$name" in
+    vtium) echo . vtium:amd64 vtium-terminfo:all ;;
+    vtium-config) echo vtium-config vtium-config:amd64 ;;
+    vtium-tools)
+        # debian/rules says whether the command vt has a package of its own.
+        rules=$(dirname "$(readlink -f "$0")")/../vtium-tools/debian/rules
+        case $(sed -n 's/^VT_PACKAGE := //p' "$rules") in
+            vtium-tools-vt) echo vtium-tools vtium-tools:amd64 vtium-tools-vt:all ;;
+            vtium-tools) echo vtium-tools vtium-tools:amd64 ;;
+            *) echo 'No VT_PACKAGE in vtium-tools/debian/rules' >&2; exit 2 ;;
+        esac
+        ;;
+    *)
+        echo "Unknown source package: $name" >&2
+        exit 2
+        ;;
+esac

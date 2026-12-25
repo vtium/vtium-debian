@@ -10,8 +10,17 @@ This repository is the Debian packaging of [vtium](https://github.com/vtium/vtiu
 
 | Package | What it installs | What it builds from |
 |---|---|---|
-| `vtium` | the console for a desktop or laptop, with the features `images logind gpu bidi libseat filters scroll-pan split session-processes`, the GPU path on by default, `vtium-config`, `vtium-clipboard`, the image and font helpers, vtium's font files and the font sets in `/etc/vtium/fonts`, the same build as vtium-arch's `vtium` | a release: the tag `v0.1.0-alpha.18`, from its source archive and its vendor archive |
-| `vtium-terminfo` | vtium's terminfo entry `xterm-vtium` and its alias `vtium`, which `vtium` depends on, and which a machine that reaches a vtium console over ssh installs alone | the same release |
+| `vtium` | the console for a desktop or laptop, with the features `images logind gpu bidi libseat filters scroll-pan split session-processes`, the GPU path on by default, the image and font helpers, vtium's font files and the font sets in `/etc/vtium/fonts`, the same build as vtium-arch's `vtium` | a release: the tag `v0.1.0-alpha.18`, from its source archive and its vendor archive |
+| `vtium-config` | [vtium's configuration tool](https://github.com/vtium/vtium-config), which runs as `vtium config`, `vtium-config` or `vtcfg` | a release of vtium-config: the tag `v0.1.0-alpha.19` |
+| `vtium-terminfo` | vtium's terminfo entry `xterm-vtium` and its alias `vtium`, which `vtium` depends on, and which a machine that reaches a vtium console over ssh installs alone | the same release as `vtium` |
+| `vtium-tools` | [small tools for the terminal](https://github.com/vtium/vtium-tools): a markdown reader, an ANSI art viewer and a command that copies text, also as `vtium-clipboard` and `vticlip` | a release of vtium-tools: the tag `v0.1.0-alpha.19` |
+| `vtium-tools-vt` | the command `vt`, a short name for `vtium-tools` | the same release as `vtium-tools` |
+
+The console, vtium-config and vtium-tools are released at different times, so each has a source package of its own. The console's is at the top of this repository. The other two are in [vtium-config](vtium-config) and [vtium-tools](vtium-tools), each with its own `debian/` and `sources.tsv`.
+
+Up to 0.1.0~alpha.18, `vtium` held `vtium-config` and `vtium-clipboard`. It now recommends the packages `vtium-config` and `vtium-tools`, so a default installation still brings them. `apt install --no-install-recommends vtium` gives you the console alone, which runs from a `vtium.conf` that you write by hand.
+
+The command `vt` comes only when you ask for it, with `apt install vtium-tools-vt`. Debian and Ubuntu have another package with a `/usr/bin/vt`, [vt](https://packages.debian.org/trixie/vt), and only one of the two can be installed. To move the command into `vtium-tools`, change the line `VT_PACKAGE` in `vtium-tools/debian/rules`.
 
 The packages are built for amd64. vtium-arch's other recipes, the smallest console (minspec), the builds from vtium's `main` and `vtium-fonts`, have no Debian package yet.
 
@@ -23,6 +32,8 @@ When a [release](https://github.com/vtium/vtium-debian/releases) offers both pac
 sha256sum --check --strict SHA256SUMS &&
     sudo apt install ./vtium-terminfo_*_all.deb ./vtium_*_amd64.deb
 ```
+
+`vtium-config` and `vtium-tools` have releases of their own on the same page. Download and verify those files the same way, and name them in the same `apt install` command. apt cannot find them by itself while no repository offers them. If you upgrade from alpha 18 with the first two files alone, `vtium-config` and `vtium-clipboard` are gone until you install the new packages. Your files in `/etc/vtium` stay.
 
 The checksum list detects a damaged download. Anyone who can replace both downloads and the list can change the checksums too. The signed APT channel is still under test. See the [client setup for a test repository](apt.md#try-the-repository-on-a-disposable-debian-13-system).
 
@@ -46,6 +57,8 @@ To use seat mode, run `sudo vtium console enable --seat --all`. With no mode, `v
 
 `debian/rules` calls vtium's own make targets, as vtium-arch's recipes do, so which file goes where lives in vtium's tree: `make font-files`, `make cullet-mono` and `make install-build` build, and `make install` and `make install-terminfo` stage the two packages. The build settings are vtium-arch's: `PREFIX=/usr`, the features above, `HWACCEL=on`, `DISPLAY_BUFFERS=3`, and the default font sets. The comments in `debian/rules` give each one.
 
+vtium-config and vtium-tools build with `make build` and `make install` of their own trees. vtium-config is built with the same defaults for `HWACCEL` and `DISPLAY_BUFFERS` as the console, so it shows the ones that the installed console has.
+
 The build needs no network. `prepare-source` lays out the tree first, from the files `sources.tsv` pins by SHA-256: the release's source archive, its vendor archive, which holds the source of every crate vtium builds with, its crate manifest, the font sources vtium pins, and FontForge 20251009's source. Debian 13 carries FontForge 20230101, which builds Cullet Mono's faces with other bytes than vtium pins, so the build compiles FontForge 20251009 and runs it only to build the faces; the packages do not ship it. vtium needs Rust 1.88 or later and Debian 13 carries 1.85, so the build takes `rustc` and `cargo` from trixie-backports. The packages themselves need no backport.
 
 `ci/build-deb` runs the whole build in Debian 13 containers with docker, which must run without sudo:
@@ -55,6 +68,15 @@ ci/build-deb /tmp/vtium-debian-out
 ```
 
 It lays out the tree, builds an image with the build dependencies, builds the packages in it with the container's network turned off, runs lintian, and installs the packages in a fresh `debian:trixie` container. There `ci/check-runtime` checks the version, features, helpers, seat unit, PAM file, configuration, terminfo and service accounts with no compiler installed. The build then removes and purges the packages and checks what remains. The packages land in `OUT/debs`. The build records their digests in `OUT/SHA256SUMS` before the first installation. CI then runs `ci/test-apt OUT` before uploading the binaries.
+
+To build another source package, name the suite and the package after the output folder. vtium-config depends on the console, so its installation test also needs the console's packages:
+
+```sh
+ci/build-deb /tmp/vtium-config-out trixie vtium-config /tmp/vtium-debian-out/debs
+ci/build-deb /tmp/vtium-tools-out trixie vtium-tools
+```
+
+`ci/test-suite DEBS` takes a folder with the packages of all three. In fresh containers it installs the console alone and everything together. It upgrades the published alpha 18 packages with each of apt's commands and with unattended-upgrades, and checks that your `vtium.conf` and `batch.conf` survive. It also installs beside another package that owns `/usr/bin/vt`, and removes everything again.
 
 To build on a Debian 13 machine of your own instead, enable trixie-backports, then:
 
@@ -66,13 +88,31 @@ sudo apt build-dep ./
 dpkg-buildpackage -b -uc -us
 ```
 
-`debian/copyright` is in DEP-5 form, from vtium's `COPYING` and the licenses of the crates in the vendor archive. The build checks it against the release's crate manifest and stops on a crate license it does not cover (`debian/check-copyright`). The packages keep the license files vtium's `make install` stages in `/usr/share/licenses/vtium/` and `/usr/share/licenses/vtium-terminfo/`, where vtium's `COPYING` names the texts beside it; lintian reports those as information only. `debian/*.lintian-overrides` say why each override stands.
+### Try files before a release
+
+`--files DIR` builds a trial from files that are not a release's. Make them in a checkout of the program, at the commit you want to try. The version must hold a plus sign, and must sort between the last release and the next one:
+
+```sh
+make release-files RELEASE_DIR=/tmp/files VERSION=0.1.0-alpha.18+$(git rev-parse --short=12 HEAD)
+```
+
+In a checkout of vtium the command is `make vendor-archive`, with `VENDOR_DIR` and `VENDOR_VERSION`. Then build the packages here:
+
+```sh
+ci/build-deb --files /tmp/files /tmp/vtium-config-out trixie vtium-config /tmp/vtium-debian-out/debs
+```
+
+The trial's files are checked against their own `SHA256SUMS`. The delivery scripts refuse a version with a plus sign, so a trial cannot be released.
+
+`debian/copyright` is in DEP-5 form, from vtium's `COPYING` and the licenses of the crates in the vendor archive. The build checks it against the release's crate manifest and stops on a crate license it does not cover (`debian/check-copyright`, which all three source packages use). The packages keep the license files vtium's `make install` stages in `/usr/share/licenses/vtium/` and `/usr/share/licenses/vtium-terminfo/`, where vtium's `COPYING` names the texts beside it; lintian reports those as information only. `debian/*.lintian-overrides` say why each override stands.
 
 ## How a new release reaches the packages
 
 The watcher, `.github/workflows/update.yml`, looks for a new vtium release every day, when it is run by hand, and at once when vtium sends this repository a `repository_dispatch` event of type `vtium-release`. When vtium has published a release newer than the one the packaging builds, pre-releases included, `./bump-release` moves `sources.tsv` to that release's files, with the SHA-256 values from the release's `SHA256SUMS`, adds an entry for the new version to `debian/changelog`, and rewrites the tag in the table above. The watcher checks the build provenance attestation of each new file, then opens a pull request from the branch `bump/vtium-release` and queues it to merge.
 
 The build, `.github/workflows/build.yml`, runs `ci/build-deb` and the tests for each pull request, each push to main and by hand. Its check `gate`, which main's branch rule can require, lets the pull request merge. The separate [candidate and draft workflows](delivery.md) use a signed approval after the tests in two booted guests.
+
+`./bump-release vtium-config` and `./bump-release vtium-tools` move the other two source packages in the same way, from the releases of their own repositories. The watcher does not run them yet. Before the first release of either, its `sources.tsv` has no rows, and the first bump writes them.
 
 The watcher needs the secret `BUMP_PAT`: a fine-grained token whose resource owner is the vtium organization, with Contents and Pull requests set to read and write on this repository. A pull request opened with the workflow's own `GITHUB_TOKEN` starts no workflow, so nothing would build it, and the watcher stops when `BUMP_PAT` is unset. To hold a bump for review, add an empty file `ci/.no-auto-merge`: the watcher still opens the pull request, which then waits for the maintainer.
 

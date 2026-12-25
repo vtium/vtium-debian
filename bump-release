@@ -3,6 +3,8 @@
 # one that is newer than the release the packaging builds.
 #
 #   ./bump-release              find the newest release and bump to it
+#   ./bump-release PACKAGE      the same for one source package: vtium,
+#                               vtium-config or vtium-tools
 #   ./bump-release version TAG  print the Debian upstream version for TAG,
 #                               such as 0.1.0~alpha.6 for v0.1.0-alpha.6
 #
@@ -43,6 +45,13 @@
 # list of releases fails the run, and so does a SHA256SUMS that cannot be
 # read. A failed run changes no file.
 #
+# With another PACKAGE, bump-release reads the releases of vtium/PACKAGE, and moves
+# PACKAGE/sources.tsv, PACKAGE/debian/changelog and PACKAGE's row of the
+# README's table. While PACKAGE/sources.tsv has no rows, no release of PACKAGE
+# has been built yet. The first one writes the three rows, and the output says
+# current=none. The changelog stays as it is when its newest entry already
+# names that release's version.
+#
 # The new changelog entry is signed with DEBFULLNAME and DEBEMAIL when they
 # are set, and with the watcher's identity otherwise, and dated now.
 #
@@ -65,8 +74,6 @@ set -euo pipefail
 # mark as a pre-release moves it.
 include_prereleases=yes
 
-repo=vtium/vtium
-
 die() {
 	printf 'bump-release: %s\n' "$*" >&2
 	exit 1
@@ -86,25 +93,34 @@ upstream_of() {
 # newer A B: whether Debian version A sorts after B.
 newer() { dpkg --compare-versions "$1" gt "$2"; }
 
+usage="usage: bump-release [vtium | vtium-config | vtium-tools], or bump-release version TAG"
+package=vtium
 case ${1-} in
 version)
 	[ $# = 2 ] || die "usage: bump-release version TAG"
 	upstream_of "$2" || die "the tag '$2' has neither the form vX.Y.Z nor vX.Y.Z-pre with a lowercase pre"
 	exit 0
 	;;
-'') [ $# = 0 ] || die "usage: bump-release, or bump-release version TAG" ;;
-*) die "usage: bump-release, or bump-release version TAG" ;;
+vtium | vtium-config | vtium-tools)
+	[ $# = 1 ] || die "$usage"
+	package=$1
+	;;
+'') [ $# = 0 ] || die "$usage" ;;
+*) die "$usage" ;;
 esac
+repo=vtium/$package
 
 auth=()
 [ -z "${GH_TOKEN-}" ] || auth=(-H "Authorization: Bearer $GH_TOKEN")
 
 top=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
-cd "$top"
+readme=$top/README.md
+read -r folder _ < <("$top/ci/package" "$package")
+cd "$top/$folder"
 
 # The three release files sources.tsv pins, in this order.
 release_files() {
-	printf '%s\n' "vtium-$1.tar.gz" "vtium-$1-vendor.tar.zst" "vtium-$1-dependencies.tsv"
+	printf '%s\n' "$package-$1.tar.gz" "$package-$1-vendor.tar.zst" "$package-$1-dependencies.tsv"
 }
 
 # The release the packaging builds: the tag in the address of each row
@@ -121,18 +137,24 @@ while IFS=$'\t' read -r name _ url; do
 		die "sources.tsv takes $name from the release $t and other files from $current; the release files must come from one release"
 	names+=("$name")
 done < <(grep -v '^[[:space:]]*\(#\|$\)' sources.tsv)
-[ -n "$current" ] || die "sources.tsv takes no file from $repo's releases"
-version=${current#v}
-upstream=$(upstream_of "$current") || die "sources.tsv builds the tag $current, which has neither the form vX.Y.Z nor vX.Y.Z-pre with a lowercase pre"
-[ "$(printf '%s\n' "${names[@]}")" = "$(release_files "$version")" ] ||
-	die "sources.tsv takes ${names[*]} from the release $current; it must take $(release_files "$version" | tr '\n' ' ')in that order"
-head=$(sed -n '1s/^vtium (\([^)]*\)) \([^;]*\);.*/\1 \2/p' debian/changelog)
-[ -n "$head" ] || die "debian/changelog does not start with an entry for vtium"
+head=$(sed -n "1s/^$package (\([^)]*\)) \([^;]*\);.*/\1 \2/p" debian/changelog)
+[ -n "$head" ] || die "debian/changelog does not start with an entry for $package"
 read -r head_version distribution <<<"$head"
-[ "${head_version%-*}" = "$upstream" ] ||
-	die "debian/changelog's newest entry is $head_version, and sources.tsv builds $current, so it must be $upstream-N"
+if [ -n "$current" ]; then
+	version=${current#v}
+	upstream=$(upstream_of "$current") || die "sources.tsv builds the tag $current, which has neither the form vX.Y.Z nor vX.Y.Z-pre with a lowercase pre"
+	[ "$(printf '%s\n' "${names[@]}")" = "$(release_files "$version")" ] ||
+		die "sources.tsv takes ${names[*]} from the release $current; it must take $(release_files "$version" | tr '\n' ' ')in that order"
+	[ "${head_version%-*}" = "$upstream" ] ||
+		die "debian/changelog's newest entry is $head_version, and sources.tsv builds $current, so it must be $upstream-N"
+elif [ "$package" = vtium ]; then
+	die "sources.tsv takes no file from $repo's releases"
+else
+	# Every release sorts after 0~.
+	current=none version='' upstream=0~
+fi
 
-# vtium's releases, as GitHub's API lists them.
+# The program's releases, as GitHub's API lists them.
 if [ -n "${VTIUM_RELEASES_JSON-}" ]; then
 	releases=$(cat -- "$VTIUM_RELEASES_JSON")
 else
@@ -169,13 +191,13 @@ done <<<"$listed"
 [ -n "$best" ] || exit 0
 newer "$best_upstream" "$upstream" || exit 0
 
-# The README's table of packages names the tag in the row of vtium, and
+# The README's table of packages names the tag in the package's row, and
 # bump-release rewrites it there. It checks for the row before it changes
 # anything, so that it never leaves the packaging moved and the README not.
 # shellcheck disable=SC2016 # the backquotes are Markdown's, not the shell's
-row='^| `vtium` |.*the tag `[^`]*`'
-grep -q "$row" README.md ||
-	die "README.md has no row for vtium that names 'the tag \`...\`', so bump-release cannot rewrite the tag there"
+row='^| `'$package'` |.*the tag `[^`]*`'
+grep -q "$row" "$readme" ||
+	die "README.md has no row for $package that names 'the tag \`...\`', so bump-release cannot rewrite the tag there"
 
 # The new release's SHA256SUMS, and the SHA-256 of each of its three files.
 new_version=${best#v}
@@ -198,11 +220,14 @@ done
 new_rows=$(for name in $(release_files "$new_version"); do
 	printf '%s\t%s\t%s\n' "$name" "${sha[$name]}" "https://github.com/$repo/releases/download/$best/$name"
 done)
+# The new rows take the place of the old ones, or go at the end of a
+# sources.tsv that has none.
 old=$(release_files "$version")
 awk -F'\t' -v old="$old" -v rows="$new_rows" '
 	BEGIN { n = split(old, o, "\n"); for (i = 1; i <= n; i++) drop[o[i]] = 1 }
 	$1 in drop { if (!done) { print rows; done = 1 }; next }
-	{ print }' sources.tsv >sources.tsv.new
+	{ print }
+	END { if (!done) print rows }' sources.tsv >sources.tsv.new
 mv sources.tsv.new sources.tsv
 
 new_debian=$best_upstream-1
@@ -214,15 +239,22 @@ if [ "$email" = '41898282+github-actions[bot]@users.noreply.github.com' ]; then
 fi
 signer="${DEBFULLNAME:-vtium-debian watcher} <$email>"
 when=${VTIUM_BUMP_DATE:-$(LC_ALL=C date -R)}
-{
-	printf 'vtium (%s) %s; urgency=medium\n\n' "$new_debian" "$distribution"
-	printf '  * Build vtium %s, in place of %s.\n\n' "$best" "$current"
-	printf ' -- %s  %s\n\n' "$signer" "$when"
-	cat debian/changelog
-} >debian/changelog.new
-mv debian/changelog.new debian/changelog
+if [ "$current" = none ]; then
+	change="Build $package $best."
+else
+	change="Build $package $best, in place of $current."
+fi
+if [ "$head_version" != "$new_debian" ]; then
+	{
+		printf '%s (%s) %s; urgency=medium\n\n' "$package" "$new_debian" "$distribution"
+		printf '  * %s\n\n' "$change"
+		printf ' -- %s  %s\n\n' "$signer" "$when"
+		cat debian/changelog
+	} >debian/changelog.new
+	mv debian/changelog.new debian/changelog
+fi
 
-sed -i "/^| \`vtium\` |/s/the tag \`[^\`]*\`/the tag \`$best\`/" README.md
+sed -i "/^| \`$package\` |/s/the tag \`[^\`]*\`/the tag \`$best\`/" "$readme"
 
 printf 'current=%s\n' "$current"
 printf 'tag=%s\n' "$best"

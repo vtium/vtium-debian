@@ -30,11 +30,12 @@ fail() {
 }
 
 # The clone, with the working copy's bump-release, sources.tsv, README and
-# changelog committed in it, so a change to them is tested before it is
-# committed.
+# changelog committed in it, and the same files of the other two source
+# packages, so a change to them is tested before it is committed.
 git clone -q "$here" "$tmp/clone"
 cd "$tmp/clone"
-for f in bump-release sources.tsv README.md debian/changelog; do
+for f in bump-release sources.tsv README.md debian/changelog ci/package vtium-tools/debian/rules \
+	vtium-{config,tools}/{sources.tsv,debian/changelog}; do
 	mkdir -p "$(dirname "$f")"
 	cp "$here/$f" "$f"
 	git add "$f"
@@ -293,6 +294,69 @@ sed -i '/^| `vtium` |/d' README.md
 git commit -q -am "no row for vtium"
 try env VTIUM_RELEASES_JSON="$tmp/newer.json" ./bump-release
 refused "a README without the row for vtium is refused" "README.md has no row for vtium"
+
+# vtium-config and vtium-tools have releases and versions of their own.
+# before is a clone where neither has been built from a release yet.
+git reset -q --hard "$base"
+for p in vtium-config vtium-tools; do
+	sed -i '/^[^#]/d' "$p/sources.tsv"
+	printf '%s (0.1.0~alpha.19-1) trixie; urgency=medium\n\n  * First.\n\n -- A Person <person@example.com>  %s\n' "$p" "$VTIUM_BUMP_DATE" >"$p/debian/changelog"
+	sed -i "/^| \`$p\` |/s/the tag \`[^\`]*\`/the tag \`v0.1.0-alpha.19\`/" README.md
+	for tag in v0.1.0-alpha.19 v9.0.0-alpha.1; do
+		for f in "$p-${tag#v}.tar.gz" "$p-${tag#v}-vendor.tar.zst" "$p-${tag#v}-dependencies.tsv"; do
+			printf '%s  %s\n' "$(sha_of "$f")" "$f"
+		done >"$tmp/sums/$p-$tag"
+	done
+done
+git commit -q --allow-empty -am "no release of vtium-config or vtium-tools yet"
+before=$(git rev-parse HEAD)
+for p in vtium-config vtium-tools; do
+	mkdir "$tmp/$p"
+	for tag in v0.1.0-alpha.19 v9.0.0-alpha.1; do cp "$tmp/sums/$p-$tag" "$tmp/$p/$tag.SHA256SUMS"; done
+	export VTIUM_SHA256SUMS=$tmp/$p
+	git reset -q --hard "$before"
+
+	# The first release fills in the rows. Its version is the one the
+	# changelog names already.
+	api "$tmp/first.json" v0.1.0-alpha.19:pre
+	out=$(VTIUM_RELEASES_JSON=$tmp/first.json ./bump-release "$p")
+	grep -qx current=none <<<"$out" && grep -qx tag=v0.1.0-alpha.19 <<<"$out" && grep -qx 'version=0.1.0~alpha.19-1' <<<"$out" &&
+		ok "the first release of $p prints the move" || fail "the first release of $p prints the move" "got: $out"
+	want=$(for f in "$p-0.1.0-alpha.19.tar.gz" "$p-0.1.0-alpha.19-vendor.tar.zst" "$p-0.1.0-alpha.19-dependencies.tsv"; do
+		printf '%s\t%s\thttps://github.com/vtium/%s/releases/download/v0.1.0-alpha.19/%s\n' "$f" "$(sha_of "$f")" "$p" "$f"
+	done)
+	[ "$(grep -v '^#' "$p/sources.tsv")" = "$want" ] && ok "the first release of $p writes its three rows" ||
+		fail "the first release of $p writes its three rows" "they are: $(grep -v '^#' "$p/sources.tsv")"
+	[ "$(git status --porcelain)" = " M $p/sources.tsv" ] && ok "the first release of $p changes its sources.tsv alone" ||
+		fail "the first release of $p changes its sources.tsv alone" "it changed: $(git status --porcelain | tr '\n' ' ')"
+	git commit -q -am "the first release of $p"
+
+	# The next one moves the package's own files, and vtium's stay.
+	api "$tmp/second.json" v9.0.0-alpha.1:pre v0.1.0-alpha.19:pre
+	out=$(VTIUM_RELEASES_JSON=$tmp/second.json ./bump-release "$p")
+	grep -qx current=v0.1.0-alpha.19 <<<"$out" && grep -qx tag=v9.0.0-alpha.1 <<<"$out" &&
+		ok "the next release of $p prints the move" || fail "the next release of $p prints the move" "got: $out"
+	[ "$(git status --porcelain | awk '{ print $2 }' | sort | tr '\n' ' ')" = "README.md $p/debian/changelog $p/sources.tsv " ] &&
+		ok "the next release of $p changes the files of $p alone" ||
+		fail "the next release of $p changes the files of $p alone" "it changed: $(git status --porcelain | tr '\n' ' ')"
+	[ "$(head -n 3 "$p/debian/changelog")" = "$p (9.0.0~alpha.1-1) trixie; urgency=medium
+
+  * Build $p v9.0.0-alpha.1, in place of v0.1.0-alpha.19." ] && ok "the changelog of $p starts with the new entry" ||
+		fail "the changelog of $p starts with the new entry" "it reads: $(head -n 3 "$p/debian/changelog")"
+	[ "$(grep -v '^#' "$p/sources.tsv" | grep -c "vtium/$p/releases/download/v9.0.0-alpha.1/$p-9.0.0-alpha.1")" = 3 ] &&
+		[ "$(grep -vc '^#' "$p/sources.tsv")" = 3 ] && ok "the rows of $p take the place of the old ones" ||
+		fail "the rows of $p take the place of the old ones" "they are: $(grep -v '^#' "$p/sources.tsv")"
+	[ "$(git diff -U0 -- README.md | grep -c '^[-+]| ')" = 2 ] && git diff -U0 -- README.md | grep "^+| \`$p\` |.*the tag \`v9.0.0-alpha.1\`" >/dev/null &&
+		ok "the README's row of $p names the new tag, and the other rows stay" ||
+		fail "the README's row of $p names the new tag, and the other rows stay" "$(git diff -U0 -- README.md)"
+done
+git reset -q --hard "$before"
+try ./bump-release vtium-fonts
+refused "a package this repository does not build is refused" "usage: bump-release"
+sed -i '/^[^#]/{/^vtium-/d}' sources.tsv
+git commit -q -am "no release of vtium"
+try env VTIUM_RELEASES_JSON="$tmp/newer.json" ./bump-release
+refused "vtium itself cannot start without a release" "sources.tsv takes no file from vtium/vtium's releases"
 
 if [ "$fails" = 0 ]; then
 	echo "test-bump-release: every case passed"
