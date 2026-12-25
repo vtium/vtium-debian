@@ -201,6 +201,31 @@ upgrade 'the two downloaded files' 'apt-get -y install --no-install-recommends /
 upgrade 'unattended-upgrades as installed' 'unattended-upgrade -v' no no
 upgrade 'unattended-upgrades, with vtium allowed' "${allow}unattended-upgrade -v" yes yes
 
+# What Breaks and Replaces are for. The commands above unpack the new vtium
+# first, which holds none of the files any more, so they pass without either
+# field. Here a new package comes while the old vtium still holds the files.
+scenario "$installed" "vtium-tools alone, on a machine with $last" <<'TEST'
+use new
+quiet apt-get install -y vtium-tools
+has vtium-tools
+[[ $(version vtium) == "$new" ]] || fail 'the old vtium stays beside vtium-tools'
+[[ $(dpkg -S /usr/bin/vticlip) == 'vtium-tools: /usr/bin/vticlip' ]] || fail 'vtium-tools does not hold vticlip'
+TEST
+scenario "$installed" "the new packages unpacked before the new vtium, over $last" <<'TEST'
+use new
+for p in vtium-config vtium-tools; do
+    quiet dpkg --auto-deconfigure --unpack /repo/new/"$p"_*.deb
+done
+[[ $(dpkg -S /usr/bin/vtium-config) == 'vtium-config: /usr/bin/vtium-config' ]] || fail 'vtium-config did not take its files over'
+[[ $(dpkg -S /usr/bin/vtium-clipboard) == 'vtium-tools: /usr/bin/vtium-clipboard' ]] || fail 'vtium-tools did not take its files over'
+quiet dpkg --unpack /repo/new/vtium-terminfo_*.deb /repo/new/vtium_*.deb
+quiet dpkg --configure -a
+quiet /check-runtime vtium-config
+test -e /usr/bin/vtium-clipboard
+audit=$(dpkg --audit)
+[[ -z $audit ]] || fail "dpkg --audit says $audit"
+TEST
+
 scenario "$tools" 'another package owns /usr/bin/vt' <<'TEST'
 use new
 quiet apt-get install -y --no-install-recommends vt
