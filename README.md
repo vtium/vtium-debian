@@ -120,9 +120,9 @@ The watcher needs the secret `BUMP_PAT`: a fine-grained token whose resource own
 
 ```sh
 ./test-bump-release
+./test-seat-split
 ./test-prepare-source
 ./test-build-candidate
-./test-seat-split
 ```
 
 `test-seat-split` gives the maintainer scripts a stand-in for systemd and checks the upgrade and removal messages for a running seat with the privilege split. It leaves your VTs alone. It also checks what an upgrade says about newly shipped resources and about the commands that left the package, and needs dpkg.
