@@ -78,7 +78,7 @@ jobs:
         run: |
           apt-get update -q
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
-            ca-certificates git jq dpkg-dev shellcheck
+            ca-certificates git jq dpkg-dev shellcheck zstd
 
       # test-bump-release clones the repository, so the checkout carries
       # the whole history.
