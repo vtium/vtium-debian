@@ -74,8 +74,8 @@ override_dh_auto_configure:
 		-DENABLE_DOCS=OFF -DENABLE_PYTHON_EXTENSION=OFF -DENABLE_LIBREADLINE=OFF
 
 # The Terminus and Unifont files, Cullet Mono's faces, each checked against
-# vtium's pins, then the console with the minspec profile, vtium-config,
-# vtium-clipboard, the font helper and the image helper.
+# vtium's pins, then the console with the minspec profile, the font helper
+# and the image helper.
 override_dh_auto_build:
 	ninja $(if $(CARGO_BUILD_JOBS),-j$(CARGO_BUILD_JOBS)) -C $(FONTFORGE_BUILD)
 	ninja $(if $(CARGO_BUILD_JOBS),-j$(CARGO_BUILD_JOBS)) -C $(FONTFORGE_BUILD) install
@@ -92,8 +92,14 @@ override_dh_auto_test:
 # terminfo package, each with its license files in
 # /usr/share/licenses/PACKAGE, where vtium's COPYING, which they hold,
 # names the license texts beside it.
+#
+# Up to 0.1.0~alpha.18, make install staged vtium-config and vtium-clipboard
+# too. The packages vtium-config and vtium-tools own those files now, so the
+# build stops when a vtium still stages one of them.
 override_dh_auto_install:
 	$(VTIUM_MAKE) install DESTDIR=$(CURDIR)/debian/vtium PKGNAME=vtium
+	@moved=$$(find debian/vtium -name '*vtium-config*' -o -name 'vtcfg*' -o -name 'vtium-clipboard*' -o -name 'vticlip*'); \
+	[ -z "$$moved" ] || { echo "this vtium still installs files that vtium-config or vtium-tools owns:" $$moved >&2; exit 1; }
 	$(MAKE) install-terminfo DESTDIR=$(CURDIR)/debian/vtium-terminfo \
 		PREFIX=/usr PKGNAME=vtium-terminfo
 	install -Dm644 -t debian/vtium/usr/share/doc/vtium \

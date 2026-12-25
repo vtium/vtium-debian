@@ -92,7 +92,7 @@ Files: crates/vtium-term/src/unicode/*
  crates/vtium-font/src/marks/data.rs
  crates/vtium-font/src/syllable/data.rs
  crates/vtium-font-helper/src/shaping/data.rs
- crates/vtium-config/gen-shaping/*
+ tools/gen-shaping/*
  crates/vtium-font-helper/src/cover.rs
 Copyright: 1991-2026 Unicode, Inc.
 License: Unicode-3.0
@@ -100,8 +100,8 @@ Comment:
  The tables made from the Unicode Character Database 18.0.0, Unicode's
  emoji data, the Unicode Common Locale Data Repository 49 and Unicode's
  mapping files for GB2312, GBK, Big5, JIS X 0208 and KS X 1001, which vtium
- and vtium-config build in. COPYING names each table and the generator that
- writes it.
+ and vtium-font-helper build in. COPYING names each table and the generator
+ that writes it.
 
 Files: crates/vtium-font/src/sprite.rs
  crates/vtium-term/src/placeholder.rs
@@ -113,13 +113,13 @@ Comment:
  and the table of the kitty placeholder's diacritics, copied from Ghostty's
  src/terminal/kitty/graphics_unicode.zig.
 
-Files: crates/vtium-config/licenses/tiny-skia-LICENSE
+Files: crates/vtium-font-helper/licenses/tiny-skia-LICENSE
 Copyright: 2011 Google Inc.
  2020 Yevhenii Reizner
 License: BSD-3-Clause
 Comment:
  resvg's rasterizer tiny-skia 0.12.0 and tiny-skia-path 0.12.0, built into
- vtium-config from vendor/. The license text is installed as
+ vtium-font-helper from vendor/. The license text is installed as
  /usr/share/licenses/vtium/tiny-skia-LICENSE.
 
 Files: crates/vtium-script-samples/*
@@ -127,11 +127,12 @@ Copyright: the Tatoeba contributors that crates/vtium-script-samples/NOTICE name
  2026 Aaron Bockelie <aaron@bockelie.com>
 License: CC-BY-2.0-FR
 Comment:
- The sentences that vtium-config's Fonts tab shows on its script sample
- cards come from Tatoeba, https://tatoeba.org, unchanged. Each is the work
- of its contributor; COPYING names the sentences and their contributors, and
+ Sentences from Tatoeba, https://tatoeba.org, unchanged. Each is the work of
+ its contributor; COPYING names the sentences and their contributors, and
  crates/vtium-script-samples/NOTICE gives each sentence's text. The Braille
- card is written for vtium and comes under vtium's MIT license.
+ card is written for vtium and comes under vtium's MIT license. No program of
+ this package holds the crate. vtium-config, a package of its own, shows the
+ sentences on its script sample cards.
 
 Files: crates/vtium/install/palettes/catppuccin-*
 Copyright: 2021 Catppuccin
