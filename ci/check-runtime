@@ -42,7 +42,7 @@ vtium-config)
 	owns vtium-config /usr/bin/{vtium-config,vtcfg} /usr/share/man/man1/{vtium-config,vtcfg}.1.gz \
 		/usr/share/bash-completion/completions/{vtium-config,vtcfg} \
 		/usr/share/fish/vendor_completions.d/{vtium-config,vtcfg}.fish \
-		/usr/share/zsh/site-functions/_vtium-config \
+		/usr/share/zsh/vendor-completions/_vtium-config \
 		/usr/share/licenses/vtium-config/{LICENSE,NOTICES,vtium-LICENSE,vtium-COPYING,script-samples-NOTICE,OFL-1.1.txt,tiny-skia-LICENSE}
 	for tool in vtium-config vtcfg 'vtium config'; do
 		# shellcheck disable=SC2086 # the last one is two words

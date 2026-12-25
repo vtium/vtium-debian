@@ -49,8 +49,12 @@ override_dh_auto_test:
 # vtium's crates, so vtium's LICENSE and COPYING come with it, and the texts
 # that COPYING names for the parts this program holds: the fonts' license,
 # tiny-skia's, and the list of the sentences from Tatoeba with their authors.
+#
+# Debian's zsh reads the completions of packages from vendor-completions, and
+# never looks in /usr/share/zsh/site-functions.
 override_dh_auto_install:
 	$(MAKE) install DESTDIR=$(CURDIR)/$(STAGED) PREFIX=/usr
+	mv $(STAGED)/usr/share/zsh/site-functions $(STAGED)/usr/share/zsh/vendor-completions
 	install -Dm644 -t $(LICENSES) LICENSE NOTICES vendor/vtium-LICENSE vendor/vtium-COPYING \
 		vendor/vtium-font/data/OFL-1.1.txt vendor/vtium-font-helper/licenses/tiny-skia-LICENSE
 	install -Dm644 vendor/vtium-script-samples/NOTICE $(LICENSES)/script-samples-NOTICE
