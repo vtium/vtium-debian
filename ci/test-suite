@@ -117,6 +117,56 @@ scenario() {
     docker run -i --rm -e "scenario=$name" "${extra[@]}" "$image" bash -c 'source /suite-lib; source /dev/stdin'
 }
 
+# Each field that says how the packages stand to each other and to the old
+# vtium. The scenarios below cannot see each one alone: vtium-config's
+# version of vtium and its Breaks each bring the new vtium, so either could go
+# unnoticed. The versions of the libraries follow the suite, and are left out.
+scenario "$tools" 'the fields of the packages' <<'TEST'
+# The first version without the files of the other two, or where a trial of
+# the release before it draws the line (prepare-source).
+split() {
+    local v=${1%-*} s=0.1.0~alpha.19
+    if [[ $v == *+* ]] && dpkg --compare-versions "$v" lt "$s"; then s=${v%%+*}+; fi
+    echo "$s"
+}
+sysusers='systemd | systemd-standalone-sysusers | systemd-sysusers'
+for p in vtium vtium-terminfo vtium-config vtium-tools vtium-tools-vt; do
+    deb=$(echo /repo/new/"$p"_*.deb)
+    before=$(split "$(dpkg-deb -f "$deb" Version)")
+    case $p in
+    vtium) cat <<EOF
+Depends: vtium-terminfo (= $new), $sysusers, libc6, libgcc-s1, libseat1, libsystemd0, libudev1, libxkbcommon0
+Recommends: libegl1, libegl-mesa0, libgbm1, libpam-systemd, vtium-config, vtium-tools
+Suggests: kbd
+EOF
+        ;;
+    vtium-terminfo) ;;
+    vtium-config) cat <<EOF
+Depends: vtium (>= $before), libc6, libgcc-s1
+Breaks: vtium (<< $before)
+Replaces: vtium (<< $before)
+EOF
+        ;;
+    vtium-tools) cat <<EOF
+Depends: libc6, libgcc-s1
+Suggests: vtium-tools-vt
+Breaks: vtium (<< $before)
+Replaces: vtium (<< $before)
+EOF
+        ;;
+    vtium-tools-vt) cat <<EOF
+Depends: vtium-tools
+Conflicts: vt
+EOF
+        ;;
+    esac | sort >/tmp/expected
+    dpkg-deb -f "$deb" Pre-Depends Depends Recommends Suggests Conflicts Breaks Replaces Provides |
+        sed -E '/^Depends:/s/\b(lib[a-z0-9-]+) \(>= [^)]*\)/\1/g' | sort >/tmp/fields
+    diff /tmp/expected /tmp/fields >/tmp/log || fail "$p has other fields than expected"
+done
+echo 'each field is as expected'
+TEST
+
 scenario "$tools" 'the console alone, with --no-install-recommends' <<'TEST'
 use new
 quiet apt-get install -y --no-install-recommends vtium
@@ -228,6 +278,16 @@ has vtium-tools
 lacks vtium-config
 told
 [[ $(dpkg -S /usr/bin/vticlip) == 'vtium-tools: /usr/bin/vticlip' ]] || fail 'vtium-tools does not hold vticlip'
+TEST
+scenario "$installed" "vtium-config alone, on a machine with $last" <<'TEST'
+use new
+quiet apt-get install -y --no-install-recommends vtium-config
+has vtium-config
+[[ $(version vtium) == "$new" ]] || fail 'the old vtium stays beside vtium-config'
+lacks vtium-tools
+told
+[[ $(dpkg -S /usr/bin/vtcfg) == 'vtium-config: /usr/bin/vtcfg' ]] || fail 'vtium-config does not hold vtcfg'
+quiet /check-runtime vtium-config
 TEST
 # The downloaded files of all three in one command, as the README says. apt and
 # dpkg unpack every file before they configure one, so the message about
