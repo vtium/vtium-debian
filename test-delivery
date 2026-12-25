@@ -78,6 +78,12 @@ case "$*" in
             echo 'Missing official fingerprint link in draft notes' >&2
             exit 1
         }
+        says=no
+        [[ $2 != *'an upgrade of vtium alone removes these commands'* ]] || says=yes
+        [[ $says == "$([[ ${VTIUM_PACKAGE:-vtium} == vtium ]] && echo yes || echo no)" ]] || {
+            echo 'Only the notes of vtium say which commands left the package' >&2
+            exit 1
+        }
         echo "create" >>"$FIXTURE/writes"
         cp "$FIXTURE/expected.json" "$FIXTURE/releases.json" ;;
     *) echo "unexpected gh request: $*" >&2; exit 1 ;;

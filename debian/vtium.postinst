@@ -234,6 +234,44 @@ _vtium_activate_shipped() {
 	return 0
 }
 
+# What left the package in 0.1.0~alpha.19, for an upgrade from the older
+# version OLD, or nothing. vtium recommends the packages that hold these
+# commands now, but an upgrade from downloaded files, or with recommended
+# packages turned off, does not bring them. The message names only those that
+# are missing.
+#
+# An upgrade that brings them says nothing. Both packages have to be unpacked
+# by the time this runs, and they are: apt and dpkg unpack every package of a
+# transaction before they configure vtium, because nothing in it needs a
+# configured vtium to be unpacked. ci/test-suite checks this for each way of
+# upgrading.
+_vtium_moved() {
+	local old=$1 missing=()
+	dpkg --compare-versions "$old" lt '0.1.0~alpha.19' || return 0
+	if [ ! -e /usr/bin/vtium-config ]; then
+		missing+=(vtium-config)
+		cat <<'EOF'
+==> vtium-config, also named vtcfg, is a package of its own now, and that
+    package is not installed. Your settings in /etc/vtium stay, and vtium
+    reads them without it.
+EOF
+	fi
+	if [ ! -e /usr/bin/vtium-clipboard ]; then
+		missing+=(vtium-tools)
+		cat <<'EOF'
+==> vtium-clipboard and vticlip are in the package vtium-tools now, and that
+    package is not installed.
+EOF
+	fi
+	[ "${#missing[@]}" -gt 0 ] || return 0
+	cat <<EOF
+    To install what is missing, run:
+      sudo apt install ${missing[*]}
+    If apt finds no such package, download it and check it as described here:
+      https://github.com/vtium/vtium-debian#installing
+EOF
+}
+
 #DEBHELPER#
 
 case "$1" in
@@ -250,6 +288,7 @@ configure)
 	# holds for an install after a removal too
 	if [ -n "$2" ]; then
 		_vtium_activate_shipped || true
+		_vtium_moved "$2" || true
 	fi
 	;;
 abort-upgrade | abort-remove | abort-deconfigure) ;;

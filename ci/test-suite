@@ -67,6 +67,17 @@ version() {
 has() { local p; for p; do [[ $(version "$p") != - ]] || fail "$p is not installed"; done; }
 lacks() { local p; for p; do [[ $(version "$p") == - ]] || fail "$p is installed"; done; }
 quiet() { "$@" >/tmp/log 2>&1 || fail "$* ended with $?"; }
+# The upgrade that /tmp/log shows named each package that now holds commands
+# of the old vtium and is not here, and no other. It takes the names from the
+# command that the message gives.
+told() {
+    local p want= got
+    for p in vtium-config vtium-tools; do [[ $(version "$p") != - ]] || want+=" $p"; done
+    # apt runs dpkg on a terminal, so its lines can end with a carriage return.
+    got=$(tr -d '\r' </tmp/log | sed -n 's/^      sudo apt install \(vtium-[a-z -]*\)$/\1/p')
+    [[ $got == "${want# }" ]] || fail "the upgrade named '$got' as missing, and '${want# }' is"
+    echo "the upgrade named as missing: ${got:-nothing}"
+}
 LIB
 cat >"$work/context/Dockerfile" <<'DOCKERFILE'
 ARG BASE
@@ -109,6 +120,7 @@ scenario() {
 scenario "$tools" 'the console alone, with --no-install-recommends' <<'TEST'
 use new
 quiet apt-get install -y --no-install-recommends vtium
+if grep -F 'package of its own now' /tmp/log; then fail 'a first install speaks of commands that left vtium'; fi
 has vtium vtium-terminfo
 lacks vtium-config vtium-tools vtium-tools-vt
 printf '# written by hand\nfont-name=terminus\nno-hwaccel\n' >/etc/vtium/vtium.conf
@@ -174,6 +186,10 @@ if [[ $(version vtium) == "$new" ]]; then
     head -n "$(wc -l </tmp/batch.conf)" /etc/vtium/batch.conf | cmp - /tmp/batch.conf || fail 'batch.conf lost a line'
     grep -Fxq /usr/share/vtium/shaders/roll.vtshader /etc/vtium/batch.conf || fail 'batch.conf lacks the new shaders'
     if grep -Fx /usr/share/vtium/shaders/glow.vtshader /etc/vtium/batch.conf; then fail 'a shader that was turned off is on'; fi
+    told
+    if [[ $config == no ]]; then
+        grep -A12 '^==> vtium-config, also named' /tmp/log | sed 's/^/    /' || fail 'the upgrade does not say where vtium-config went'
+    fi
     quiet vtium check-config
     [[ $config == yes || ! -e /usr/bin/vtium-config ]] || fail '/usr/bin/vtium-config is left'
     if [[ $config == no ]]; then echo "vtium config now says: $(vtium config 2>&1 || true)"; fi
@@ -206,11 +222,30 @@ upgrade 'unattended-upgrades, with vtium allowed' "${allow}unattended-upgrade -v
 # field. Here a new package comes while the old vtium still holds the files.
 scenario "$installed" "vtium-tools alone, on a machine with $last" <<'TEST'
 use new
-quiet apt-get install -y vtium-tools
+quiet apt-get install -y --no-install-recommends vtium-tools
 has vtium-tools
 [[ $(version vtium) == "$new" ]] || fail 'the old vtium stays beside vtium-tools'
+lacks vtium-config
+told
 [[ $(dpkg -S /usr/bin/vticlip) == 'vtium-tools: /usr/bin/vticlip' ]] || fail 'vtium-tools does not hold vticlip'
 TEST
+# The downloaded files of all three in one command, as the README says. apt and
+# dpkg unpack every file before they configure one, so the message about
+# missing packages stays out, whichever file comes first. dpkg alone takes
+# vtium-tools before vtium only when it may deconfigure the old vtium.
+all='vtium vtium-terminfo vtium-config vtium-tools'
+backwards='vtium-tools vtium-config vtium-terminfo vtium'
+for how in "apt-get -y install --no-install-recommends:$all" "dpkg -i:$all" "dpkg --auto-deconfigure -i:$backwards"; do
+    scenario "$installed" "${how%:*} with the files of ${how#*:}, over $last" "command=${how%:*}" "order=${how#*:}" <<'TEST'
+files=()
+for p in $order; do files+=(/repo/new/"$p"_*.deb); done
+# shellcheck disable=SC2086 # the command is several words
+quiet $command "${files[@]}"
+# shellcheck disable=SC2086 # one package a word
+has $order
+told
+TEST
+done
 scenario "$installed" "the new packages unpacked before the new vtium, over $last" <<'TEST'
 use new
 for p in vtium-config vtium-tools; do

@@ -28,12 +28,12 @@ The packages are built for amd64. vtium-arch's other recipes, the smallest conso
 
 When a [release](https://github.com/vtium/vtium-debian/releases) offers both packages, download the matching `.deb` files, `SHA256SUMS`, and `SHA256SUMS.sig` to an empty directory. Verify the [release signatures and attestations](delivery.md#stage-and-verify) before installing them. APT also installs their dependencies.
 
+From alpha 19 on, `vtium-config` and `vtium-tools` are packages of their own, with releases of their own on the same page. apt cannot find them by itself while no repository offers them. Download and verify their files the same way, and name them in the same `apt install` command. If you upgrade from alpha 18 with only the two files that the command below names, the commands `vtium-config`, `vtcfg`, `vtium-clipboard` and `vticlip` are gone until you install the new packages. Your files in `/etc/vtium` stay. The upgrade ends with a message that names each package you still need.
+
 ```sh
 sha256sum --check --strict SHA256SUMS &&
     sudo apt install ./vtium-terminfo_*_all.deb ./vtium_*_amd64.deb
 ```
-
-`vtium-config` and `vtium-tools` have releases of their own on the same page. Download and verify those files the same way, and name them in the same `apt install` command. apt cannot find them by itself while no repository offers them. If you upgrade from alpha 18 with the first two files alone, `vtium-config` and `vtium-clipboard` are gone until you install the new packages. Your files in `/etc/vtium` stay.
 
 The checksum list detects a damaged download. Anyone who can replace both downloads and the list can change the checksums too. The signed APT channel is still under test. See the [client setup for a test repository](apt.md#try-the-repository-on-a-disposable-debian-13-system).
 

@@ -23,11 +23,17 @@ lookup
 if jq -e 'length==0' ../existing >/dev/null; then
     flags=()
     title=$package
-    if [[ $package == vtium ]]; then title=VTium; fi
+    moved=
+    if [[ $package == vtium ]]; then
+        title=VTium
+        # People see this before they download, and vtium.postinst says it
+        # again after an upgrade that left the commands out.
+        moved=" If you upgrade from alpha 18 or earlier, also install the packages vtium-config and vtium-tools, which have [releases of their own](https://github.com/$repo/releases). They now hold the commands vtium-config, vtcfg, vtium-clipboard and vticlip, and an upgrade of vtium alone removes these commands."
+    fi
     if [[ $upstream == *-alpha.* ]]; then flags+=(--prerelease); fi
     gh release create "$tag" -R "$repo" --verify-tag --draft "${flags[@]}" \
         --title "$title $version for $target" \
-        --notes "Packages of $package $upstream. Compare the full fingerprint of the [public key](https://github.com/$repo/blob/$GITHUB_SHA/ci/release.gpg) with the Debian and Ubuntu entry in the [official package signing fingerprints](https://packages.vtium.org/#signing-keys). Stop on any mismatch. See the [verification instructions](https://github.com/$repo/blob/$GITHUB_SHA/delivery.md). Review the signed tag, delivery.json, checksums and attestations before publication." ./*
+        --notes "Packages of $package $upstream.$moved Compare the full fingerprint of the [public key](https://github.com/$repo/blob/$GITHUB_SHA/ci/release.gpg) with the Debian and Ubuntu entry in the [official package signing fingerprints](https://packages.vtium.org/#signing-keys). Stop on any mismatch. See the [verification instructions](https://github.com/$repo/blob/$GITHUB_SHA/delivery.md). Review the signed tag, delivery.json, checksums and attestations before publication." ./*
     lookup
 fi
 jq -e --slurpfile expected ../expected 'length==1 and
