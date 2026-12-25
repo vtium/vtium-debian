@@ -5,9 +5,16 @@ set -euo pipefail
 source ci/target
 export VTIUM_DEBIAN_CACHE=$RUNNER_TEMP/sources
 mkdir "$VTIUM_DEBIAN_CACHE"
+ref=refs/tags/$upstream
 git clone --quiet --bare --depth 1 --branch "$upstream" "https://github.com/vtium/$package.git" "$RUNNER_TEMP/upstream"
-git -C "$RUNNER_TEMP/upstream" -c gpg.ssh.allowedSignersFile="$PWD/$allowed" -c gpg.minTrustLevel=fully verify-tag "$upstream"
-commit=$(git -C "$RUNNER_TEMP/upstream" rev-parse "$upstream^{commit}")
+git -C "$RUNNER_TEMP/upstream" -c gpg.ssh.allowedSignersFile="$PWD/$allowed" -c gpg.minTrustLevel=fully verify-tag "$ref"
+# The signature covers the name inside the tag, and not the name of the ref.
+# Without this check, the signed tag of an older release passes as this one.
+git -C "$RUNNER_TEMP/upstream" cat-file tag "$ref" | sed -n '3p' | grep -Fx "tag $upstream" >/dev/null || {
+    echo "The tag $upstream of vtium/$package holds the signed tag of another name" >&2
+    exit 1
+}
+commit=$(git -C "$RUNNER_TEMP/upstream" rev-parse "$ref^{commit}")
 stem=$package-${upstream#v}
 base="https://github.com/vtium/$package/releases/download/$upstream"
 for f in SHA256SUMS "$stem.tar.gz" "$stem-vendor.tar.zst" "$stem-dependencies.tsv"; do
