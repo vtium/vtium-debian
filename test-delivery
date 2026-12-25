@@ -45,6 +45,7 @@ DRIVER
 cat >ci/test-suite <<'SUITE'
 #!/bin/bash
 [[ $# == 2 && $2 == ${VTIUM_SUITE:-trixie} && -f $1/other_1_all.deb && ! -e $1/${VTIUM_PACKAGE}_old_amd64.deb ]] || exit 1
+if [[ -f other-bytes ]]; then sed -i "/ ${VTIUM_PACKAGE}_/s/^......../00000000/" "$1/../suite/SHA256SUMS"; fi
 cat suite-log
 SUITE
 git init -qb main
@@ -137,6 +138,12 @@ if [[ $package != vtium ]]; then
     reject ci/delivery review 123 others test-1
     echo "test-suite: every check passed on $suite." >suite-log
     reject ci/delivery review 123 clone image old previous test-2
+    # The receipt names the packages that the tests installed, so a list with
+    # other bytes stops it.
+    touch other-bytes
+    reject ci/delivery review 123 others test-3
+    grep -F "ci/test-suite did not install ${native_files[0]}" test-output
+    rm other-bytes
     ci/delivery review 123 others test-4
 else
     cp result/passed saved

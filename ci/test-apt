@@ -63,9 +63,24 @@ test ! -e /out/metadata/pool
 test ! -e "/out/metadata/dists/$suite/InRelease"
 cmp "/out/repo/dists/$suite/main/binary-amd64/Packages" "/out/metadata/dists/$suite/main/binary-amd64/Packages"
 test "$(wc -l </out/metadata/routes.tsv)" = "$(find /debs -name '*.deb' | wc -l)"
-while IFS=$'\t' read -r path url hash; do
+# Each package file leads to its asset in the release of its own source
+# package, under the tag that ci/delivery stages. A wrong tag in the address
+# would give people a page that does not exist.
+for package in $VTIUM_PACKAGES; do
+    (
+        cd /checkout
+        export VTIUM_PACKAGE=$package VTIUM_SUITE=$suite
+        # shellcheck source=ci/target
+        source ci/target
+        for i in "${!files[@]}"; do
+            printf 'pool/%s\thttps://github.com/vtium/vtium-debian/releases/download/%s/%s\t%s\n' \
+                "${native_files[i]}" "$tag" "${files[i]}" "$(sha256sum <"/tmp/downloads-$package/${files[i]}" | cut -c1-64)"
+        done
+    )
+done >/tmp/routes
+diff /tmp/routes /out/metadata/routes.tsv
+while IFS=$'\t' read -r path _ hash; do
     test "$hash" = "$(sha256sum <"/out/repo/$path" | cut -c1-64)"
-    test "$hash" = "$(sha256sum <"$(echo /tmp/downloads-*/"${url##*/}")" | cut -c1-64)"
 done </out/metadata/routes.tsv
 # One bad list among the releases stops the index.
 bad=${others[1]:-/tmp/downloads-vtium}
