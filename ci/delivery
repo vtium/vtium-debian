@@ -21,7 +21,7 @@ pair() {
 build_record() {
     [[ $1 =~ ^[0-9a-f]{40}$ && $2 =~ ^[1-9][0-9]*$ && $3 =~ ^[1-9][0-9]*$ ]] || die 'invalid build identity'
     local packages=$work/packages i
-    for i in 0 1; do
+    for i in "${!files[@]}"; do
         jq -n --arg native "${native_files[i]}" --arg asset "${files[i]}" --arg sha256 "$(hash "$4/${files[i]}")" \
             '{$native,$asset,$sha256}'
     done >"$packages"
@@ -34,10 +34,10 @@ build_record() {
 gather() {
     [[ $GITHUB_SHA == "$commit" && $GITHUB_REPOSITORY == "$repo" ]] || die 'wrong checkout'
     local i
-    for i in 0 1; do
+    for i in "${!files[@]}"; do
         cp -- "$pairdir/${native_files[i]}" "$2/${files[i]}"
     done
-    (cd "$2"; for i in 0 1; do
+    (cd "$2"; for i in "${!files[@]}"; do
         printf '%s  %s\n' "$(hash "${files[i]}")" "${native_files[i]}"
     done | sort) | cmp - <(sort "$checksums")
     (cd "$2"; sha256sum -- "${files[@]}" | sort) >"$2/SHA256SUMS"
@@ -64,6 +64,24 @@ download() {
     done
 }
 
+# What a receipt keeps of the review of vtium-config or vtium-tools: the hash
+# of the log of ci/test-suite, and of the list of the packages it installed.
+suite_receipt() {
+    local candidate=$1 result=$2 out=$3
+    pair "$candidate"
+    regular "$result/log"
+    regular "$result/SHA256SUMS"
+    for i in "${!files[@]}"; do
+        grep -Fx "$(hash "$candidate/${files[i]}")  ${native_files[i]}" "$result/SHA256SUMS" >/dev/null ||
+            die "ci/test-suite did not install ${native_files[i]}"
+    done
+    tail -1 "$result/log" | grep -Fx "test-suite: every check passed on $suite." >/dev/null || die 'ci/test-suite did not pass'
+    mkdir -m700 -- "$out"
+    cp "${files[@]/#/$candidate/}" "$candidate/SHA256SUMS" "$out/"
+    jq -nS --slurpfile build "$candidate/build.json" --arg log "$(hash "$result/log")" --arg debs "$(hash "$result/SHA256SUMS")" \
+        '{build:$build[0],suite:{$log,$debs}}' >"$out/delivery.json"
+}
+
 # The local review command runs the pinned seven boots first. Only their
 # hashes and the fresh run ID leave the test machine.
 receipt() {
@@ -77,14 +95,14 @@ receipt() {
     sed -n '2p' "$result/run" | grep -Fx "$os $old $version" >/dev/null
     tail -n +4 "$result/run" | cmp - "$image_pin"
     local i
-    for i in 0 1; do
+    for i in "${!files[@]}"; do
         cmp "$candidate/${files[i]}" "$result/new/${native_files[i]}"
     done
     (cd "$result/new"; sha256sum -- "${native_files[@]}" | sort) | cmp - "$result/new/SHA256SUMS"
     regular "$result/old/SHA256SUMS"
     (cd "$result"; for log in "${logs[@]}"; do regular "$log"; done; sha256sum -- "${logs[@]}") >"$work/logs"
     mkdir -m700 -- "$out"
-    cp "$candidate/${files[0]}" "$candidate/${files[1]}" "$candidate/SHA256SUMS" "$out/"
+    cp "${files[@]/#/$candidate/}" "$candidate/SHA256SUMS" "$out/"
     jq -nS --slurpfile build "$candidate/build.json" --arg id "$id" --arg driver "$driver" \
         --arg old "$old" --arg previous "$(hash "$result/old/SHA256SUMS")" \
         --arg images "$(hash "$image_pin")" --arg logs "$(hash "$work/logs")" \
@@ -92,13 +110,30 @@ receipt() {
 }
 
 review() {
-    local dir i
+    local dir i f
     git diff --quiet HEAD -- ci || die 'test the committed driver and adapter'
-    dir=$(realpath -m -- "$6")
+    dir=$(realpath -m -- "${!#}")
     mkdir -m700 -- "$dir"
     download "$1" "$dir/candidate"
+    if [[ $package != vtium ]]; then
+        # The packages of the other two sources, and this candidate's own.
+        mkdir "$dir/debs" "$dir/suite"
+        for f in "$2"/*.deb; do
+            regular "$f"
+            i=${f##*/}
+            [[ " $binaries" == *" ${i%%_*}:"* ]] || cp -- "$f" "$dir/debs/"
+        done
+        for i in "${!files[@]}"; do
+            cp "$dir/candidate/${files[i]}" "$dir/debs/${native_files[i]}"
+        done
+        (cd "$dir/debs"; sha256sum -- *.deb) >"$dir/suite/SHA256SUMS"
+        ci/test-suite "$dir/debs" "$suite" 2>&1 | tee "$dir/suite/log"
+        suite_receipt "$dir/candidate" "$dir/suite" "$dir/review"
+        echo "Inspect $dir/review and $dir/suite/log before signing anything."
+        return
+    fi
     mkdir -p "$dir/$pairdir"
-    for i in 0 1; do
+    for i in "${!files[@]}"; do
         cp "$dir/candidate/${files[i]}" "$dir/$pairdir/${native_files[i]}"
     done
     (cd "$dir/$pairdir"; sha256sum -- "${native_files[@]}") >"$dir/$checksums"
@@ -116,6 +151,12 @@ check_receipt() {
     run=$(jq -er .build.run "$receipt")
     attempt=$(jq -er .build.attempt "$receipt")
     build_record "$source" "$run" "$attempt" "$dir" >"$work/expected.json"
+    if [[ $package != vtium ]]; then
+        jq -e --slurpfile build "$work/expected.json" '
+            .build==$build[0] and (.suite | (.log|test("^[0-9a-f]{64}$")) and
+            (.debs|test("^[0-9a-f]{64}$")))' "$receipt" >/dev/null
+        return
+    fi
     jq -e --slurpfile build "$work/expected.json" --arg driver "$driver" --arg images "$(hash "$image_pin")" '
         .build==$build[0] and (.guest |
         .driver==$driver and .images==$images and (.id|test("^[0-9a-f]{32}$")) and
@@ -164,7 +205,8 @@ assemble() {
 case "$1:$#" in
     gather:3) gather "$2" "$3" ;;
     download:3) download "$2" "$3" ;;
-    review:7) shift; review "$@" ;;
+    review:7) [[ $package == vtium ]] || die 'see delivery.md for usage'; shift; review "$@" ;;
+    review:4) [[ $package != vtium ]] || die 'see delivery.md for usage'; shift; review "$@" ;;
     approve:2) approve "$2" ;;
     assemble:2) assemble "$2" ;;
     tag:1) echo "$tag" ;;

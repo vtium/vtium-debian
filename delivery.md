@@ -10,6 +10,18 @@ Select the same suite in both workflows and the review shell. For Debian 13 use 
 
 Each suite has its own packaging tag, image pin, and version. Use the previous build for that suite, including the Ubuntu revision suffix when present. Tildes in Debian and Ubuntu file names become hyphens on GitHub. The manifest keeps both names.
 
+## Choose a source package
+
+vtium, vtium-config and vtium-tools are released on their own. Select `package` in both workflows, and set the same name in the review shell with `export VTIUM_PACKAGE=vtium-config`. The default is vtium. The packaging tags of the other two hold the package's name, as in `debian-trixie-amd64-vtium-config-v0.1.0-alpha.19-1`.
+
+The workflow checks each program's signed tag, its attestations and its `SHA256SUMS` in the program's own repository. The review of vtium-config or vtium-tools runs `ci/test-suite` in containers and boots no guests, because neither package has a service. It takes the folder with the debs of the other two source packages for the same suite:
+
+```sh
+ci/delivery review "$RUN" "$OTHER_DEBS" "$OUTPUT"
+```
+
+Read `$OUTPUT/suite/log` before accepting the receipt. The steps after the review are the same for all three.
+
 ## Build and test
 
 1. Review the recipe and CI changes on `main`. Start `candidate.yml` there. Check the build log for the upstream signed tag and release verification. The builder checks the package pair in containers. A separate job attests the two archives, `SHA256SUMS`, and `build.json`. The candidate is a temporary Actions artifact. Discard it if a step fails. Rerun the whole workflow for a new attempt.

@@ -3,6 +3,12 @@ name: Build a binary candidate
 on:
   workflow_dispatch:
     inputs:
+      package:
+        description: Source package for this build or approval
+        type: choice
+        options: [vtium, vtium-config, vtium-tools]
+        default: vtium
+        required: true
       suite:
         description: Distribution suite for this build or approval
         type: choice
@@ -11,6 +17,7 @@ on:
         required: true
 
 env:
+  VTIUM_PACKAGE: ${{ inputs.package }}
   VTIUM_SUITE: ${{ inputs.suite }}
 
 permissions:

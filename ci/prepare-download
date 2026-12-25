@@ -48,6 +48,8 @@ sha256sum --check --strict SHA256SUMS &&
 \`\`\`
 
 This installs a single revision. It does not add an update source.
+
+Up to 0.1.0~alpha.18 this package held \`vtium-config\` and \`vtium-clipboard\`. They are now in the packages \`vtium-config\` and \`vtium-tools\`, which have releases of their own on the same page. The console runs without them.
 EOF
 mv -T -- "$stage" "$out"
 trap - EXIT

@@ -5,24 +5,32 @@ set -euo pipefail
 source ci/target
 export VTIUM_DEBIAN_CACHE=$RUNNER_TEMP/sources
 mkdir "$VTIUM_DEBIAN_CACHE"
-git clone --quiet --bare --depth 1 --branch "$upstream" https://github.com/vtium/vtium.git "$RUNNER_TEMP/upstream"
+git clone --quiet --bare --depth 1 --branch "$upstream" "https://github.com/vtium/$package.git" "$RUNNER_TEMP/upstream"
 git -C "$RUNNER_TEMP/upstream" -c gpg.ssh.allowedSignersFile="$PWD/$allowed" -c gpg.minTrustLevel=fully verify-tag "$upstream"
 commit=$(git -C "$RUNNER_TEMP/upstream" rev-parse "$upstream^{commit}")
-stem=vtium-${upstream#v}
-base="https://github.com/vtium/vtium/releases/download/$upstream"
+stem=$package-${upstream#v}
+base="https://github.com/vtium/$package/releases/download/$upstream"
 for f in SHA256SUMS "$stem.tar.gz" "$stem-vendor.tar.zst" "$stem-dependencies.tsv"; do
     path=$VTIUM_DEBIAN_CACHE/$f
     curl -fsSL --retry 3 --proto '=https' "$base/$f" -o "$path"
-    gh attestation verify "$path" -R vtium/vtium \
-        --signer-workflow vtium/vtium/.github/workflows/release-vendor.yml \
+    gh attestation verify "$path" -R "vtium/$package" \
+        --signer-workflow "vtium/$package/.github/workflows/release-vendor.yml" \
         --source-ref "refs/tags/$upstream" --source-digest "$commit" --deny-self-hosted-runners
     if [[ $f != SHA256SUMS ]]; then
         sum=$(sha256sum <"$path" | cut -c1-64)
         grep -Fx "$sum  $f" "$VTIUM_DEBIAN_CACHE/SHA256SUMS"
-        grep -Fx "$f"$'\t'"$sum"$'\t'"$base/$f" sources.tsv
+        grep -Fx "$f"$'\t'"$sum"$'\t'"$base/$f" "$folder/sources.tsv"
     fi
 done
-ci/build-deb build "$suite"
-ci/test-apt build "$suite"
+if [[ $package == vtium ]]; then
+    ci/build-deb build "$suite"
+    ci/test-apt build "$suite"
+else
+    # The console that this repository builds now stands in for the installed
+    # one. Only the candidate's own packages leave this job.
+    ci/build-deb console "$suite"
+    ci/build-deb build "$suite" "$package" console/debs
+    ci/test-apt console "$suite" "$package" build
+fi
 mkdir candidate
 ci/delivery gather "$commit" candidate
