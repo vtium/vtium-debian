@@ -68,7 +68,7 @@ jobs:
           if-no-files-found: error
 
   # The checks that read the repository rather than build it: the tests of
-  # bump-release, and shellcheck over every script.
+  # the scripts, and shellcheck over every script.
   check:
     runs-on: ubuntu-24.04
     container:
@@ -78,7 +78,7 @@ jobs:
         run: |
           apt-get update -q
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
-            ca-certificates git jq dpkg-dev shellcheck zstd
+            ca-certificates git jq dpkg-dev shellcheck zstd openssh-client
 
       # test-bump-release clones the repository, so the checkout carries
       # the whole history.
@@ -103,10 +103,14 @@ jobs:
           shellcheck bump-release test-bump-release test-seat-split prepare-source ci/build-deb ci/check-runtime ci/test-apt ci/stage-apt ci/prepare-apt \
             debian/vtium.postinst debian/vtium.prerm debian/vtium.postrm
           shellcheck -s sh debian/cache-pinned
-          shellcheck ci/package ci/test-suite test-prepare-source
+          shellcheck ci/package ci/test-suite test-prepare-source test-build-candidate
 
       - name: test-prepare-source
         run: su checker -c ./test-prepare-source
+
+      # It needs ssh-keygen, from openssh-client, for the signed tags.
+      - name: test-build-candidate
+        run: su checker -c ./test-build-candidate
 
   # One check whose name stays the same as jobs come and go, so that main's
   # branch rule can require it: gate passes only when the packages built and

@@ -120,12 +120,18 @@ The watcher needs the secret `BUMP_PAT`: a fine-grained token whose resource own
 
 ```sh
 ./test-bump-release
+./test-prepare-source
+./test-build-candidate
 ./test-seat-split
 ```
 
-`test-seat-split` gives the maintainer scripts a stand-in for systemd and checks the upgrade and removal messages for a running seat with the privilege split. It leaves your VTs alone.
+`test-seat-split` gives the maintainer scripts a stand-in for systemd and checks the upgrade and removal messages for a running seat with the privilege split. It leaves your VTs alone. It also checks what an upgrade says about newly shipped resources and about the commands that left the package, and needs dpkg.
 
 `test-bump-release` tests `bump-release` in a scratch clone with stand-in answers from GitHub, and needs git, jq and dpkg.
+
+`test-prepare-source` lays out build trees from small stand-ins for the releases, and needs tar and zstd.
+
+`test-build-candidate` runs `ci/build-candidate` against a local release with a signed tag, and stand-ins for curl and gh. It checks what the script asks for each file, and that a wrong tag, file or attestation stops it before the build. It needs git, jq and ssh-keygen.
 
 ## Boot the native packages and prepare a download
 

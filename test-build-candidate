@@ -1,0 +1,214 @@
+#!/bin/bash
+# Tests ci/build-candidate, which checks a program's release before it builds
+# packages from it. The release is a local repository with a signed tag and
+# small files. curl, gh, ci/build-deb and ci/test-apt are stand-ins that write
+# down how they are called. It uses no network and changes nothing here.
+#
+#   ./test-build-candidate
+#
+# Needs bash, git, jq and ssh-keygen.
+set -euo pipefail
+cd "$(dirname "$(readlink -f "$0")")"
+top=$PWD
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+export GIT_CONFIG_GLOBAL=$tmp/gitconfig GIT_CONFIG_NOSYSTEM=1
+git config --global user.name test
+git config --global user.email test@example.org
+git config --global init.defaultBranch main
+git config --global gpg.format ssh
+git config --global user.signingkey "$tmp/key"
+ssh-keygen -q -t ed25519 -N '' -f "$tmp/key"
+ssh-keygen -q -t ed25519 -N '' -f "$tmp/other-key"
+
+version=9.0.0-alpha.1
+tag=v$version
+export FIXTURE=$tmp/case
+mkdir "$tmp/bin"
+# The stand-in serves the files of $FIXTURE/web at the release's address, and
+# nothing at any other.
+cat >"$tmp/bin/curl" <<'CURL'
+#!/bin/bash
+echo "curl $*" >>"$FIXTURE/calls"
+while [[ $# -gt 0 ]]; do
+	case $1 in
+	https://*) url=$1 ;;
+	-o) out=$2; shift ;;
+	esac
+	shift
+done
+[[ ${url%/*} == "$(cat "$FIXTURE/address")" ]] || exit 22
+cp "$FIXTURE/web/${url##*/}" "$out"
+CURL
+# Every file has an attestation, except the one that $FIXTURE/unattested names.
+cat >"$tmp/bin/gh" <<'GH'
+#!/bin/bash
+echo "gh $*" >>"$FIXTURE/calls"
+[[ ! -f $FIXTURE/unattested || ${3##*/} != "$(cat "$FIXTURE/unattested")" ]]
+GH
+chmod +x "$tmp/bin/curl" "$tmp/bin/gh"
+
+fails=0
+ok() { echo "ok   $1"; }
+fail() {
+	echo "FAIL $1: $2"
+	fails=$((fails + 1))
+}
+
+# release PACKAGE SUITE: a fresh release of PACKAGE, and a checkout of this
+# repository whose changelog and sources.tsv name it.
+release() {
+	package=$1 suite=$2
+	stem=$package-$version
+	address=https://github.com/vtium/$package/releases/download/$tag
+	archives=("$stem.tar.gz" "$stem-vendor.tar.zst" "$stem-dependencies.tsv")
+	local folder f
+	read -r folder _ < <("$top/ci/package" "$package")
+	cd "$top"
+	rm -rf "$FIXTURE"
+	mkdir -p "$FIXTURE"/{web,runner,checkout}
+	echo "$address" >"$FIXTURE/address"
+	: >"$FIXTURE/calls"
+
+	git init -q "$FIXTURE/upstream"
+	git -C "$FIXTURE/upstream" commit -q --allow-empty -m "$stem"
+	git -C "$FIXTURE/upstream" tag -s -m "$stem" "$tag"
+	source=$(git -C "$FIXTURE/upstream" rev-parse HEAD)
+	git config --global --unset-all "url.file://$FIXTURE/upstream.insteadOf" || true
+	git config --global "url.file://$FIXTURE/upstream.insteadOf" "https://github.com/vtium/$package.git"
+
+	cd "$FIXTURE/checkout"
+	cp -R "$top"/{ci,debian,sources.tsv,vtium-config,vtium-tools} .
+	rows=$folder/sources.tsv
+	sed -i "\\|https://github.com/vtium/$package/releases/|d" "$rows"
+	for f in "${archives[@]}"; do
+		echo "$f" >"$FIXTURE/web/$f"
+		printf '%s\t%s\t%s\n' "$f" "$(sha256sum <"$FIXTURE/web/$f" | cut -c1-64)" "$address/$f" >>"$rows"
+	done
+	list
+	sed -i "1s/^.*\$/$package (${version/-/\~}-1) trixie; urgency=medium/" "$folder/debian/changelog"
+	echo "test@example.org namespaces=\"git\" $(cat "$tmp/key.pub")" >ci/allowed_signers
+	cat >ci/build-deb <<'BUILD'
+#!/bin/bash
+set -euo pipefail
+echo "build-deb $*" >>"$FIXTURE/calls"
+mkdir -p "$1/debs"
+[[ $1 == build ]] || exit 0
+source ci/target
+for f in "${native_files[@]}"; do echo "$f" >"build/debs/$f"; done
+(cd build/debs && sha256sum -- "${native_files[@]}") >build/SHA256SUMS
+BUILD
+	# shellcheck disable=SC2016 # the stand-in expands $* and $FIXTURE
+	printf '#!/bin/bash\necho "test-apt $*" >>"$FIXTURE/calls"\n' >ci/test-apt
+	git init -q
+	git add -A
+	git commit -qm 'test recipe'
+}
+# list: the release's own SHA256SUMS, from its files as they are now.
+list() { (cd "$FIXTURE/web" && sha256sum -- "$package"-* >SHA256SUMS); }
+# upstream ARGUMENTS...: git in the program's repository.
+upstream() { git -C "$FIXTURE/upstream" "$@"; }
+candidate() {
+	VTIUM_PACKAGE=$package VTIUM_SUITE=$suite RUNNER_TEMP=$FIXTURE/runner PATH=$tmp/bin:$PATH \
+		GITHUB_SHA=$(git rev-parse HEAD) GITHUB_REPOSITORY=vtium/vtium-debian GITHUB_RUN_ID=7 GITHUB_RUN_ATTEMPT=1 \
+		ci/build-candidate >"$FIXTURE/log" 2>&1
+}
+# What the script asks for each file: a download from the release, then an
+# attestation by the program's own release workflow, for the tag's commit.
+download_call() {
+	echo "curl -fsSL --retry 3 --proto =https $address/$1 -o $FIXTURE/runner/sources/$1"
+}
+attestation_call() {
+	echo "gh attestation verify $FIXTURE/runner/sources/$1 -R vtium/$package --signer-workflow vtium/$package/.github/workflows/release-vendor.yml --source-ref refs/tags/$tag --source-digest $source --deny-self-hosted-runners"
+}
+# refused CASE [FILE]: the script fails and builds nothing. The last thing it
+# does is to ask for FILE's attestation. With no FILE, it stops at the tag,
+# before it downloads anything.
+refused() {
+	local last=
+	[[ $# == 1 ]] || last=$(attestation_call "$2")
+	if candidate; then
+		fail "$package: $1" 'it passed'
+	elif [[ $(tail -1 "$FIXTURE/calls") != "$last" || -e candidate ]]; then
+		fail "$package: $1" "it stopped elsewhere: $(tail -1 "$FIXTURE/calls")"
+	else
+		ok "$package: $1"
+	fi
+}
+
+for pair in vtium:trixie vtium-config:noble vtium-tools:resolute; do
+	release "${pair%:*}" "${pair#*:}"
+	{
+		for f in SHA256SUMS "${archives[@]}"; do
+			download_call "$f"
+			attestation_call "$f"
+		done
+		if [[ $package == vtium ]]; then
+			printf '%s\n' "build-deb build $suite" "test-apt build $suite"
+		else
+			printf '%s\n' "build-deb console $suite" "build-deb build $suite $package console/debs" \
+				"test-apt console $suite $package build"
+		fi
+	} >"$FIXTURE/expected"
+	if ! candidate; then
+		fail "$package: a good release" "it failed: $(tail -3 "$FIXTURE/log")"
+	elif ! diff "$FIXTURE/expected" "$FIXTURE/calls"; then
+		fail "$package: a good release" 'the calls differ'
+	elif [[ $(jq -r .source candidate/build.json) != "$source" ]]; then
+		fail "$package: a good release" 'build.json names another commit'
+	else
+		ok "$package: a good release is checked file by file, then built"
+	fi
+
+	release "$package" "$suite"
+	upstream tag -d "$tag" >/dev/null
+	upstream tag "$tag"
+	refused 'a tag that is only a name for a commit is refused'
+
+	release "$package" "$suite"
+	upstream tag -d "$tag" >/dev/null
+	upstream tag -a -m "$stem" "$tag"
+	refused 'a tag with no signature is refused'
+
+	release "$package" "$suite"
+	upstream tag -d "$tag" >/dev/null
+	upstream -c user.signingkey="$tmp/other-key" tag -s -m "$stem" "$tag"
+	refused 'a tag signed with another key is refused'
+
+	# The signature of an older release stays good under any name.
+	release "$package" "$suite"
+	upstream tag -s -m older v8.0.0
+	upstream update-ref "refs/tags/$tag" refs/tags/v8.0.0
+	refused 'the signed tag of another release under this name is refused'
+
+	for f in SHA256SUMS "${archives[@]}"; do
+		release "$package" "$suite"
+		echo "$f" >"$FIXTURE/unattested"
+		refused "$f with no attestation is refused" "$f"
+	done
+	for f in "${archives[@]}"; do
+		release "$package" "$suite"
+		echo changed >>"$FIXTURE/web/$f"
+		refused "$f that differs from the release's SHA256SUMS is refused" "$f"
+
+		release "$package" "$suite"
+		echo changed >>"$FIXTURE/web/$f"
+		list
+		refused "$f that differs from sources.tsv alone is refused" "$f"
+
+		release "$package" "$suite"
+		sed -i "s/^[0-9a-f]\{8\}\([0-9a-f]*  $f\)\$/00000000\1/" "$FIXTURE/web/SHA256SUMS"
+		refused "$f that differs from SHA256SUMS alone is refused" "$f"
+	done
+	release "$package" "$suite"
+	sed -i "s|https://github.com/vtium/$package/|https://github.com/other/$package/|" "$rows"
+	git commit -qam 'another owner'
+	refused 'rows that name the repository of another owner are refused' "${archives[0]}"
+done
+
+if [[ $fails == 0 ]]; then
+	echo 'test-build-candidate: every case passed'
+else
+	echo "test-build-candidate: $fails case(s) failed" >&2
+	exit 1
+fi
