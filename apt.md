@@ -55,7 +55,7 @@ To list vtium-config and vtium-tools in the same index, add each package and the
 ci/prepare-apt "$DOWNLOADS" "$OUTPUT" trixie vtium-config "$CONFIG_DOWNLOADS" vtium-tools "$TOOLS_DOWNLOADS"
 ```
 
-The command checks each release's signed list and names each package by its own version. Keep all three in every index after alpha 19, because `vtium` recommends the other two.
+The command takes the version of each of the three from its changelog in this checkout, `debian/changelog`, `vtium-config/debian/changelog` or `vtium-tools/debian/changelog`, so check out a commit whose changelogs name the releases you downloaded. It checks each release's signed list and stops when a file of that version is missing. Keep all three in every index after alpha 19, because `vtium` recommends the other two.
 
 No private key is needed to prepare these files. On the trusted signing machine, check the approved inventory before signing each Release as InRelease. Verify the signature and compare the signed text with the approved Release. Keep the signing key off the web server and CI runners. Repeat preparation and signing before expiry even if the packages have stayed the same.
 
