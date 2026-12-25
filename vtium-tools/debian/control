@@ -1,0 +1,61 @@
+Source: vtium-tools
+Section: utils
+Priority: optional
+Maintainer: Aaron Bockelie <aaronsb@gmail.com>
+Rules-Requires-Root: no
+# vtium-tools needs Rust 1.88 or later. A build on Debian 13 takes rustc and
+# cargo from trixie-backports (README.md).
+Build-Depends:
+ debhelper-compat (= 13),
+ cargo (>= 1.88),
+ rustc (>= 1.88),
+Standards-Version: 4.7.2
+Homepage: https://github.com/vtium/vtium-tools
+Vcs-Browser: https://github.com/vtium/vtium-debian
+Vcs-Git: https://github.com/vtium/vtium-debian.git
+
+Package: vtium-tools
+Architecture: amd64
+Depends:
+ ${misc:Depends},
+ ${shlibs:Depends},
+# debian/rules writes the vt: values. They say where the command vt is.
+Suggests:
+ ${vt:Suggests},
+Provides:
+ ${vt:Provides},
+Conflicts:
+ ${vt:Conflicts},
+# Up to 0.1.0~alpha.18, the package vtium held vtium-clipboard and vticlip.
+Breaks:
+ vtium (<< 0.1.0~alpha.19),
+Replaces:
+ vtium (<< 0.1.0~alpha.19),
+ ${vt:Replaces},
+Description: small terminal tools: a markdown reader, ANSI art and copying
+ vtium-tools holds small programs for people who live in a terminal. They work
+ in any terminal, and look their best in vtium.
+ .
+  * "vtium-tools edit" opens a markdown file as a reader, with large headings
+    and pictures.
+  * "vtium-tools art" shows BBS ANSI art, in a view that scrolls or as text.
+  * "vtium-tools copy" copies text from a script or a pipe to the terminal's
+    clipboard. The older names vtium-clipboard and vticlip still work.
+ .
+ The package vtium-tools-vt adds the short command vt.
+
+Package: vtium-tools-vt
+Architecture: all
+Depends:
+ vtium-tools,
+ ${misc:Depends},
+# The package vt, a toolset for genetic variants, has a /usr/bin/vt too.
+Conflicts:
+ vt,
+Description: short command vt for vtium-tools
+ vtium-tools holds small programs for people who live in a terminal. This
+ package adds their short name, so that "vt edit FILE" does what "vtium-tools
+ edit FILE" does.
+ .
+ The command has a package of its own because another program may be called vt.
+ Nothing installs this package unless you ask for it.
