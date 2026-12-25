@@ -6,10 +6,10 @@ Comment:
  The package builds from a vtium-config release's source archive and its
  vendor archive, which holds the source of every outside crate vtium-config
  builds with, vtium's own crates among them. The package carries
- vtium-config's LICENSE and NOTICES, vtium's LICENSE and COPYING, and the
- license files that go with what the program holds, in
- /usr/share/licenses/vtium-config/. The vendor archive's manifest, with each
- crate's version and license, is
+ vtium-config's LICENSE and NOTICES, vtium's LICENSE and COPYING, the license
+ files that go with what the program holds, and the notices of the crates that
+ it links, crate-notices.txt, in /usr/share/licenses/vtium-config/. The vendor
+ archive's manifest, with each crate's version and license, is
  /usr/share/doc/vtium-config/vtium-config-VERSION-dependencies.tsv.
 
 Files: *
@@ -25,8 +25,8 @@ Comment:
  The package installs none of them.
 
 Files: vendor/*
-Copyright: the authors of each crate, as each crate's Cargo.toml and license
- files in vendor/ name them
+Copyright: the authors of each crate. For the crates that vtium-config links,
+ /usr/share/licenses/vtium-config/crate-notices.txt names them.
 License: Apache-2.0 or MIT or 0BSD or BSD-2-Clause or BSD-3-Clause or BSL-1.0
  or ISC or LGPL-2.1+ or LicenseRef-CC-BY-2.0-FR or Unicode-3.0 or Unlicense
  or Zlib or bzip2-1.0.6 or LLVM-exception

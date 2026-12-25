@@ -6,7 +6,8 @@ Comment:
  The packages build from a vtium-tools release's source archive and its
  vendor archive, which holds the source of every outside crate vtium-tools
  builds with, three of vtium's own crates among them. The package vtium-tools
- carries vtium-tools' LICENSE and NOTICES and vtium's LICENSE and COPYING in
+ carries vtium-tools' LICENSE and NOTICES, vtium's LICENSE and COPYING, and the
+ notices of the crates that the program links, crate-notices.txt, in
  /usr/share/licenses/vtium-tools/. The vendor archive's manifest, with each
  crate's version and license, is
  /usr/share/doc/vtium-tools/vtium-tools-VERSION-dependencies.tsv.
@@ -16,8 +17,8 @@ Copyright: 2026 Aaron Bockelie <aaron@bockelie.com>
 License: MIT
 
 Files: vendor/*
-Copyright: the authors of each crate, as each crate's Cargo.toml and license
- files in vendor/ name them
+Copyright: the authors of each crate. For the crates that vtium-tools links,
+ /usr/share/licenses/vtium-tools/crate-notices.txt names them.
 License: Apache-2.0 or MIT or LGPL-2.1+ or Unlicense or LLVM-exception
 Comment:
  The vendor archive of the release: the source of every outside crate in

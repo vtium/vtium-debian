@@ -34,6 +34,19 @@ owns() {
 		fi
 	done
 }
+# notices PACKAGE PROGRAM...: PACKAGE holds the copyright notices of the crates
+# that each PROGRAM links.
+notices() {
+	local pkg=$1 file=/usr/share/licenses/$1/crate-notices.txt program
+	shift
+	owns "$pkg" "$file"
+	for program; do
+		if ! grep "^- $program [0-9]" "$file"; then
+			echo "$file does not name $program" >&2
+			exit 1
+		fi
+	done
+}
 # as_user COMMAND...: vtium-config refuses to run as root.
 as_user() { setpriv --reuid nobody --regid nogroup --clear-groups env HOME=/tmp "$@"; }
 
@@ -53,6 +66,7 @@ vtium-config)
 		/usr/share/fish/vendor_completions.d/{vtium-config,vtcfg}.fish \
 		/usr/share/zsh/vendor-completions/_vtium-config \
 		/usr/share/licenses/vtium-config/{LICENSE,NOTICES,vtium-LICENSE,vtium-COPYING,script-samples-NOTICE,OFL-1.1.txt,tiny-skia-LICENSE}
+	notices vtium-config vtium-config
 	for tool in vtium-config vtcfg 'vtium config'; do
 		# shellcheck disable=SC2086 # the last one is two words
 		test "$(as_user $tool --version)" = "vtium-config ${upstream/\~/-}"
@@ -69,6 +83,7 @@ vtium-config)
 vtium-tools)
 	owns vtium-tools /usr/bin/{vtium-tools,vtium-clipboard,vticlip} \
 		/usr/share/licenses/vtium-tools/{LICENSE,NOTICES,vtium-LICENSE,vtium-COPYING}
+	notices vtium-tools vtium-tools
 	report=$(vtium-tools --version)
 	test "$(vt --version)" = "$report"
 	# Until its first release, the program names a version of its own.
@@ -88,6 +103,7 @@ grep -Fx "vtium ${upstream/\~/-}" <<<"$report" >/dev/null
 grep -Fx 'features bidi filters gpu images libseat logind scroll-pan session-processes split' <<<"$report" >/dev/null
 test -x /usr/bin/vtium-font-helper
 test -x /usr/bin/vtium-image
+notices vtium vtium vtium-font-helper vtium-image
 test -f /usr/lib/systemd/system/vtium-seat-split@.service
 test -f /etc/pam.d/vtium
 if grep -qx ID=ubuntu /etc/os-release; then

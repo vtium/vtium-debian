@@ -22,7 +22,7 @@ Build-Depends:
  libsystemd-dev,
  libseat-dev,
  ncurses-bin,
- python3,
+ python3 (>= 3.11),
  cmake,
  ninja-build,
  libfreetype-dev,

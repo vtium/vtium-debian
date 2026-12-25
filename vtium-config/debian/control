@@ -4,11 +4,13 @@ Priority: optional
 Maintainer: Aaron Bockelie <aaronsb@gmail.com>
 Rules-Requires-Root: no
 # vtium-config needs Rust 1.88 or later, as vtium does. A build on Debian 13
-# takes rustc and cargo from trixie-backports (README.md).
+# takes rustc and cargo from trixie-backports (README.md). Python writes the
+# copyright notices of the crates.
 Build-Depends:
  debhelper-compat (= 13),
  cargo (>= 1.88),
  rustc (>= 1.88),
+ python3 (>= 3.11),
  pkgconf,
  libudev-dev,
  libxkbcommon-dev,
