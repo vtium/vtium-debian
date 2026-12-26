@@ -15,7 +15,7 @@ read -r run <"$native/run"
 [[ $run =~ ^[a-f0-9]{32}$ && $(cat "$native/passed") == "$run" ]]
 [[ $(sed -n '2p' "$native/run") == 'debian '* ]]
 mkdir -m 0700 -- "$out"
-driver=ad59f958fe22c82c3e87e56376a211a74ea49aed
+driver=2d77f3ac13151ff1d0f1ae3fce39e7bc1000d3f4
 git -C "$repo" archive "$driver" tools/tier3/native tools/tier3/t3_common.py \
     tools/tier3/t3_qemu.py tools/tier3/t3img.py | tar -x -C "$out"
 tools=$out/tools/tier3/native

@@ -1,14 +1,20 @@
 #!/bin/bash
 # Rehearse a Debian upgrade and removal when the console is running in
 # seat mode with the privilege split. No commands touch the host's units.
+# The upgrade also has to activate the new resources through vtium itself,
+# because vtium-config is a package that may be missing. An upgrade from
+# alpha 18 has to say so when it is.
+#
+# Needs bash and dpkg.
 set -euo pipefail
 cd "$(dirname "$0")"
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
-mkdir -p "$tmp/bin" "$tmp/units/getty.target.wants"
+mkdir -p "$tmp/bin" "$tmp/usr" "$tmp/units/getty.target.wants"
 for script in postinst prerm postrm; do
 	sed -e "s|/etc/systemd/system|$tmp/units|g" \
 	    -e "s|/var/lib/vtium|$tmp/vtium|g" \
+	    -e "s|/usr/bin/|$tmp/usr/|g" \
 	    "debian/vtium.$script" >"$tmp/$script"
 done
 
@@ -26,11 +32,24 @@ done
 SH
 cat > "$tmp/bin/vtium" <<'SH'
 #!/bin/bash
+if [[ $* == activate-shipped ]]; then
+	# The words and the status of each outcome of the real command.
+	case ${ACTIVATE-added} in
+	added) echo 'activated /usr/share/vtium/shaders/new.vtshader' ;;
+	refuse) echo '/etc/vtium/batch.conf: vtium uses the list of a fresh install. vtium ignores this list of active fonts, color schemes, effects and pointer themes, because users other than root can write it. activate-shipped leaves the file unchanged.' ;;
+	fail)
+		echo 'vtium: activate-shipped could not write /etc/vtium/batch.conf or the record of the files that vtium ships: No space left on device.' >&2
+		exit 1
+		;;
+	esac
+	exit 0
+fi
 [[ $* == 'console disable --all' ]] || echo "$*" >> "$UNEXPECTED"
 # The console cannot give back a VT without systemd, so the link stays.
 exit 1
 SH
-printf '#!/bin/sh\nexit 1\n' >"$tmp/bin/vtium-config"
+# shellcheck disable=SC2016 # the stand-in expands $* and $UNEXPECTED
+printf '#!/bin/sh\necho "vtium-config $*" >>"$UNEXPECTED"\nexit 1\n' >"$tmp/bin/vtium-config"
 chmod +x "$tmp"/bin/*
 export PATH="$tmp/bin:$PATH" UNEXPECTED="$tmp/unexpected"
 unit=/usr/lib/systemd/system/vtium-seat-split@.service
@@ -44,9 +63,71 @@ check() {
 		failures=$((failures + 1))
 	fi
 }
+# lacks LOG TEXT: the script did not print TEXT.
+lacks() {
+	if grep -Fq -- "$2" "$tmp/$1.log"; then
+		echo "FAIL $1 printed $2"
+		failures=$((failures + 1))
+	fi
+}
 bash "$tmp/postinst" configure 0.1.0~alpha.13-1 > "$tmp/postinst.log"
 check postinst vtium-seat-split@tty3.service
 check postinst 'enable --seat --all'
+activating='==> vtium activate-shipped, which activates the resources that a new'
+check postinst "$activating"
+check postinst '    version brings, said:'
+check postinst '      activated /usr/share/vtium/shaders/new.vtshader'
+
+# vtium ends with 0 as well when it does not use batch.conf and changes
+# nothing, so the package's own words must not say that anything is active.
+ACTIVATE=refuse bash "$tmp/postinst" configure 0.1.0~alpha.13-1 >"$tmp/refused.log"
+check refused "$activating"
+check refused '    version brings, said:'
+check refused 'leaves the file unchanged.'
+lacks refused 'vtium activated'
+lacks refused 'failed'
+ACTIVATE=fail bash "$tmp/postinst" configure 0.1.0~alpha.13-1 >"$tmp/failed.log"
+check failed "$activating"
+check failed '    version brings, failed. It said:'
+check failed 'activate-shipped could not write'
+# An upgrade that brings no new resource says nothing about them.
+ACTIVATE=nothing bash "$tmp/postinst" configure 0.1.0~alpha.13-1 >"$tmp/nothing.log"
+lacks nothing 'activate-shipped'
+
+# The commands that left vtium in alpha 19. The message names those that are
+# missing, with the command that installs their packages, and no other.
+config='==> vtium-config, also named vtcfg, is a package of its own now'
+tools='==> vtium-clipboard and vticlip are in the package vtium-tools now'
+# moved LOG OLD COMMAND...: an upgrade from OLD where only COMMANDs exist.
+moved() {
+	local log=$1 old=$2 c
+	shift 2
+	rm -f "$tmp"/usr/*
+	for c; do touch "$tmp/usr/$c"; done
+	bash "$tmp/postinst" configure "$old" >"$tmp/$log.log"
+}
+moved neither 0.1.0~alpha.18-1
+check neither "$config"
+check neither "$tools"
+check neither 'Your settings in /etc/vtium stay'
+check neither '      sudo apt install vtium-config vtium-tools'
+check neither '      https://github.com/vtium/vtium-debian#installing'
+moved no-config 0.1.0~alpha.18-1~ubuntu24.04 vtium-clipboard vticlip
+check no-config "$config"
+lacks no-config "$tools"
+grep -Fxq '      sudo apt install vtium-config' "$tmp/no-config.log" || { echo 'FAIL no-config: the command'; failures=$((failures + 1)); }
+moved no-tools 0.1.0~alpha.18-1 vtium-config vtcfg
+lacks no-tools "$config"
+check no-tools "$tools"
+grep -Fxq '      sudo apt install vtium-tools' "$tmp/no-tools.log" || { echo 'FAIL no-tools: the command'; failures=$((failures + 1)); }
+moved both 0.1.0~alpha.18-1 vtium-config vtcfg vtium-clipboard vticlip
+moved later 0.1.0~alpha.19-1
+for log in both later; do
+	lacks "$log" 'package of its own'
+	lacks "$log" 'vtium-tools'
+	lacks "$log" 'apt install'
+done
+
 bash "$tmp/prerm" remove > "$tmp/prerm.log"
 check prerm vtium-seat-split@tty3.service
 bash "$tmp/postrm" remove > "$tmp/postrm.log"
@@ -58,3 +139,6 @@ if [[ -s $UNEXPECTED ]]; then
 fi
 [[ $failures == 0 ]]
 echo 'ok   upgrade and removal report the split seat unit and its links'
+echo 'ok   an upgrade activates the new resources with vtium activate-shipped'
+echo 'ok   its heading is true when vtium refuses batch.conf, fails, or has nothing to do'
+echo 'ok   an upgrade from alpha 18 names the packages that hold the missing commands, and no other'

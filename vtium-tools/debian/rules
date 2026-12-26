@@ -1,0 +1,86 @@
+#!/usr/bin/make -f
+# Builds the packages vtium-tools and vtium-tools-vt from a tree that
+# prepare-source laid out: vtium-tools' release source, its vendor archive
+# unpacked over it, and the manifest of the crates in debian/sources. The
+# build needs no network.
+#
+# vtium-tools' Makefile builds the program and stages every file, so which
+# file goes where lives in its tree.
+#
+# RUSTFLAGS maps the build tree's path, which the program keeps in its panic
+# messages, to /usr/src/vtium-tools-VERSION, so the packages name no path of
+# the machine that built them.
+#
+# debian/clean lists what dh_clean removes.
+
+include /usr/share/dpkg/pkg-info.mk
+
+# The package that holds the link /usr/bin/vt: vtium-tools-vt, a small package
+# of its own, or vtium-tools, which then holds the link itself and replaces
+# vtium-tools-vt. Debian and Ubuntu have a package vt with a /usr/bin/vt of
+# its own, so whichever package holds the link conflicts with that one.
+# ci/package reads this line too.
+VT_PACKAGE := vtium-tools-vt
+
+export CARGO_HOME := $(CURDIR)/debian/cargo-home
+export CARGO_TARGET_DIR := $(CURDIR)/target
+export CARGO_NET_OFFLINE := true
+export GIT_CEILING_DIRECTORIES := $(CURDIR)/..
+export RUSTFLAGS := --remap-path-prefix=$(CURDIR)=/usr/src/vtium-tools-$(DEB_VERSION_UPSTREAM)
+
+ifeq ($(VT_PACKAGE),vtium-tools-vt)
+# Suggests, and not Recommends: to install a recommended package, apt on
+# Debian 13 and Ubuntu 24.04 removes the package vt. Where a package it does
+# not conflict with owns the name, dpkg stops in the middle of installing
+# vtium.
+VT_VALUES := vt:Suggests=vtium-tools-vt vt:Provides= vt:Conflicts= vt:Replaces=
+else ifeq ($(VT_PACKAGE),vtium-tools)
+WITHOUT := -Nvtium-tools-vt
+VT_VALUES := vt:Suggests= vt:Provides=vtium-tools-vt vt:Conflicts=vt,vtium-tools-vt vt:Replaces=vtium-tools-vt
+else
+$(error VT_PACKAGE is vtium-tools-vt or vtium-tools, not '$(VT_PACKAGE)')
+endif
+
+%:
+	dh $@ $(WITHOUT)
+
+override_dh_auto_configure:
+	debian/check-copyright debian/sources/vtium-tools-*-dependencies.tsv
+
+override_dh_auto_build:
+	$(MAKE) build
+
+# vtium-tools' tests run in its own repository on every change. The package
+# build runs the built program instead.
+override_dh_auto_test:
+	target/release/vtium-tools --version
+
+# The program holds vtium's crate vtium-config-terminal, so vtium's LICENSE
+# and COPYING come with it.
+override_dh_auto_install:
+	$(MAKE) install DESTDIR=$(CURDIR)/debian/vtium-tools PREFIX=/usr
+	test "$$(readlink debian/vtium-tools/usr/bin/vt)" = vtium-tools
+ifneq ($(VT_PACKAGE),vtium-tools)
+	mkdir -p debian/$(VT_PACKAGE)/usr/bin
+	mv debian/vtium-tools/usr/bin/vt debian/$(VT_PACKAGE)/usr/bin/vt
+endif
+	install -Dm644 -t debian/vtium-tools/usr/share/licenses/vtium-tools \
+		vendor/vtium-LICENSE vendor/vtium-COPYING
+	install -Dm644 -t debian/vtium-tools/usr/share/doc/vtium-tools \
+		debian/sources/vtium-tools-*-dependencies.tsv
+
+override_dh_auto_clean:
+
+# cargo's release profile keeps no debug information, so a -dbgsym package
+# would hold nothing.
+override_dh_strip:
+	dh_strip --no-automatic-dbgsym
+
+execute_before_dh_gencontrol:
+	printf '%s\n' $(VT_VALUES) >>debian/vtium-tools.substvars
+
+# dh_clean deletes every file named *.orig, and each crate in vendor/ keeps
+# a Cargo.toml.orig that the crate's .cargo-checksum.json lists, so cargo
+# refuses a crate that lost it.
+override_dh_clean:
+	dh_clean -XCargo.toml.orig

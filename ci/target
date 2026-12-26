@@ -1,5 +1,7 @@
 #!/bin/bash
 # The package revision and architecture also identify the release tag.
+# VTIUM_PACKAGE names the source package, vtium by default. Each one is
+# released on its own, and the tag of the other two names the package.
 # shellcheck disable=SC2034
 {
     os=debian
@@ -10,18 +12,24 @@
         image_pin=ci/native/$suite.sha256
     fi
     target=$os-$suite-amd64
+    package=${VTIUM_PACKAGE:-vtium}
+    read -r folder binaries < <(ci/package "$package") || exit 1
     repo=vtium/vtium-debian
     allowed=ci/allowed_signers
-    upstream=$(awk -F/ '/^vtium-.*\.tar\.gz\t/ {print $(NF-1)}' sources.tsv)
-    version=$(sed -n '1s/^vtium (\([^)]*\)) trixie;.*/\1/p' debian/changelog)
+    upstream=$(awk -F/ -v row="^$package-[0-9][^\t]*[.]tar[.]gz\t" '$0 ~ row {print $(NF-1)}' "$folder/sources.tsv")
+    version=$(sed -n "1s/^$package (\([^)]*\)) trixie;.*/\1/p" "$folder/debian/changelog")
     native=${version%-*}
     [[ v${native/\~/-} == "$upstream" ]] || exit 1
     pairdir=build/debs
     checksums=build/SHA256SUMS
     [[ $upstream =~ ^v[0-9.]+(-alpha\.[0-9]+)?$ && $version =~ -[1-9][0-9]*$ ]] || exit 1
     tag=$target-$upstream-${version##*-}
+    [[ $package == vtium ]] || tag=$target-$package-$upstream-${version##*-}
     version+=$suffix
-    native_files=("vtium_${version}_amd64.deb" "vtium-terminfo_${version}_all.deb")
+    native_files=()
+    for binary in $binaries; do
+        native_files+=("${binary%:*}_${version}_${binary#*:}.deb")
+    done
     files=("${native_files[@]//\~/-}")
     sign=(SHA256SUMS)
     driver=$(sed -n 's/^driver=//p' ci/native/driver)

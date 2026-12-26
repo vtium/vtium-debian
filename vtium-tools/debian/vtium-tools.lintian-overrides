@@ -1,0 +1,6 @@
+# The program holds its own help: vtium-tools alone lists the tools, and
+# vtium-tools help copy, art or edit says more about one. The two older names
+# print the help of copy with --help.
+vtium-tools: no-manual-page [usr/bin/vtium-tools]
+vtium-tools: no-manual-page [usr/bin/vtium-clipboard]
+vtium-tools: no-manual-page [usr/bin/vticlip]

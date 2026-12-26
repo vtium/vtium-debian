@@ -2,6 +2,10 @@
 # Stage one tested amd64 package pair as a local APT snapshot.
 # The caller supplies the approved SHA256SUMS and signing fingerprint.
 # No upload, key generation or installation takes place here.
+#
+# VTIUM_PACKAGES names the source packages whose files DEBS holds, vtium by
+# default, as in VTIUM_PACKAGES='vtium vtium-config vtium-tools'. One index
+# then lists them all, each at the version its own changelog names.
 set -euo pipefail
 export LC_ALL=C
 umask 022
@@ -24,22 +28,25 @@ fingerprint=$3
 dest=$(realpath "$4")
 top=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 read -r suite _ suffix < <("$(dirname "$(readlink -f "$0")")/suite" "${5:-trixie}")
-version=$(sed -n '1s/^vtium (\([^)]*\)).*/\1/p' "$top/debian/changelog")
-[ -n "$version" ] || die 'missing Debian package version'
-version+=$suffix
+files=()
+for package in ${VTIUM_PACKAGES:-vtium}; do
+    read -r folder binaries < <("$top/ci/package" "$package") || die "no source package $package"
+    version=$(sed -n "1s/^$package (\([^)]*\)).*/\1/p" "$top/$folder/debian/changelog")
+    [ -n "$version" ] || die 'missing Debian package version'
+    for binary in $binaries; do
+        files+=("${binary%:*}_$version${suffix}_${binary#*:}.deb")
+    done
+done
 work=$(mktemp -d -- "$dest.tmp.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 
-# Check private copies of both packages before indexing or signing them.
+# Check private copies of the packages before indexing or signing them.
 mkdir pool
 shopt -s nullglob
 inputs=("$debs"/*.deb)
-[ "${#inputs[@]}" = 2 ] || die 'expected exactly two .deb files'
-for pair in vtium:amd64 vtium-terminfo:all; do
-    name=${pair%:*}
-    arch=${pair#*:}
-    file="${name}_${version}_${arch}.deb"
+[ "${#inputs[@]}" = "${#files[@]}" ] || die "expected exactly ${#files[@]} .deb files"
+for file in "${files[@]}"; do
     [[ -f "$debs/$file" && ! -L "$debs/$file" ]] || die "expected a regular file: $file"
     install -m 0644 "$debs/$file" "pool/$file"
 done
@@ -59,7 +66,7 @@ suite=dists/$codename
 index=$suite/main/binary-amd64
 mkdir -p "$index"
 apt-ftparchive packages pool > "$index/Packages"
-[ "$(grep -c '^Package: ' "$index/Packages")" = 2 ] || die 'incomplete package index'
+[ "$(grep -c '^Package: ' "$index/Packages")" = "${#files[@]}" ] || die 'incomplete package index'
 gzip -n -c "$index/Packages" > "$index/Packages.gz"
 apt-ftparchive \
     -o APT::FTPArchive::Release::Origin=vtium \

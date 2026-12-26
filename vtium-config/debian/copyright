@@ -1,0 +1,822 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: vtium-config
+Upstream-Contact: Aaron Bockelie <aaron@bockelie.com>
+Source: https://github.com/vtium/vtium-config
+Comment:
+ The package builds from a vtium-config release's source archive and its
+ vendor archive, which holds the source of every outside crate vtium-config
+ builds with, vtium's own crates among them. The package carries
+ vtium-config's LICENSE and NOTICES, vtium's LICENSE and COPYING, the license
+ files that go with what the program holds, and the notices of the crates that
+ it links, crate-notices.txt, in /usr/share/licenses/vtium-config/. The vendor
+ archive's manifest, with each crate's version and license, is
+ /usr/share/doc/vtium-config/vtium-config-VERSION-dependencies.tsv.
+
+Files: *
+Copyright: 2026 Aaron Bockelie <aaron@bockelie.com>
+License: MIT
+
+Files: crates/vtium-config/tests/fixtures/*
+Copyright: 2003 Bitstream, Inc.
+ 2022 The Noto Project Authors
+License: test-fixtures
+Comment:
+ Subsets of DejaVu Sans Mono and of Noto Naskh Arabic, which the tests read.
+ The package installs none of them.
+
+Files: vendor/*
+Copyright: the authors of each crate. For the crates that vtium-config links,
+ /usr/share/licenses/vtium-config/crate-notices.txt names them.
+License: Apache-2.0 or MIT or 0BSD or BSD-2-Clause or BSD-3-Clause or BSL-1.0
+ or ISC or LGPL-2.1+ or LicenseRef-CC-BY-2.0-FR or Unicode-3.0 or Unlicense
+ or Zlib or bzip2-1.0.6 or LLVM-exception
+Comment:
+ The vendor archive of the release: the source of every outside crate in
+ vtium-config's Cargo.lock. Each crate is under the license expression its
+ Cargo.toml gives, which vtium-config-VERSION-dependencies.tsv lists crate by
+ crate. The License field above names every license that occurs in those
+ expressions, and the build checks it against the manifest
+ (debian/check-copyright).
+
+Files: vendor/vtium*
+Copyright: 2026 Aaron Bockelie <aaron@bockelie.com>
+ 2011-2013 David Herrmann <dh.herrmann@googlemail.com>
+ 2017-2018 Aetf <aetf@unlimitedcodeworks.xyz>
+ the kmscon and libtsm contributors
+License: MIT
+Comment:
+ vtium's own crates, from https://github.com/vtium/vtium at the commit that
+ Cargo.toml pins. vtium is a Rust port derived from kmscon and libtsm. vtium's
+ COPYING, vtium-COPYING in vendor/, lists the authors and each third-party
+ part. vtium-art has a paragraph of its own.
+
+Files: vendor/vtium-art/*
+Copyright: 2026 Aaron Bockelie <aaron@bockelie.com>
+License: MIT
+Comment:
+ A crate of vtium-tools, from https://github.com/vtium/vtium-tools at the
+ commit that Cargo.toml pins. Only vtium-config's tests use it.
+
+Files: vendor/vtium-script-samples/*
+Copyright: the Tatoeba contributors that vendor/vtium-script-samples/NOTICE names
+ 2026 Aaron Bockelie <aaron@bockelie.com>
+License: LicenseRef-CC-BY-2.0-FR and MIT
+Comment:
+ The sentences that vtium-config's Fonts tab shows on its script sample
+ cards come from Tatoeba, https://tatoeba.org, unchanged. Each is the work of
+ its contributor. NOTICE names each sentence, its contributor and its page,
+ and the package installs that file as
+ /usr/share/licenses/vtium-config/script-samples-NOTICE. The crate's code and
+ the Braille card, which is written for vtium, are under vtium's MIT license.
+
+Files: vendor/vtium-font/data/unifont.hex
+Copyright: 1998-2025 Roman Czyborra, Paul Hardy, Qianqian Fang, Andrew Miller,
+ Johnnie Weaver, David Corbett, Ælla Chiana Moskopp, Rebecca Bettencourt,
+ Minseo Lee, Ho-Seok Ee, et al.
+License: OFL-1.1
+Comment:
+ GNU Unifont 17.0.03, built into vtium-font. Unifont is dual-licensed under
+ the SIL Open Font License 1.1 and the GNU GPL 2 or later with the GNU font
+ embedding exception; vtium takes it under the OFL-1.1.
+
+Files: vendor/vtium-font/data/ter-u*.bdf
+Copyright: 2020 Dimitar Toshkov Zhekov, with Reserved Font Name "Terminus Font"
+License: OFL-1.1
+Comment:
+ Terminus Font 4.49.1. vtium-font cuts the 8x16 and 16x32 strikes of its
+ built-in font from these files; the strikes are a modified version of the
+ font, so they carry vtium's name and not the reserved name.
+
+Files: vendor/vtium-font/data/unscii*
+Copyright: Viznut
+License: public-domain
+Comment:
+ The 8x8 strike of vtium's built-in font is cut from Unscii-8, which is in
+ the public domain.
+
+Files: vendor/vtium-term/src/terminal/color/names.rs
+ vendor/vtium-term/src/terminal/color/rgb.txt
+Copyright: 1985, 1989, 1998 The Open Group
+ 1994, 2008 Oracle and/or its affiliates
+License: MIT-open-group and MIT
+Comment:
+ X11's color names, from the rgb.txt of X.Org's rgb-1.1.1.
+
+Files: vendor/vtium-term/src/unicode/*
+ vendor/vtium-font/src/letters/data.rs
+ vendor/vtium-font/src/marks/data.rs
+ vendor/vtium-font/src/syllable/data.rs
+ vendor/vtium-font-helper/src/shaping/data.rs
+ vendor/vtium-font-helper/src/cover.rs
+ vendor/vtium/src/deferred/data.rs
+Copyright: 1991-2026 Unicode, Inc.
+License: Unicode-3.0
+Comment:
+ The tables made from the Unicode Character Database 18.0.0, Unicode's
+ emoji data, the Unicode Common Locale Data Repository 49 and Unicode's
+ mapping files for GB2312, GBK, Big5, JIS X 0208 and KS X 1001. vtium's
+ COPYING names each table and the generator that writes it.
+
+Files: vendor/vtium-font/src/sprite.rs
+ vendor/vtium-term/src/placeholder.rs
+Copyright: 2024 Mitchell Hashimoto, Ghostty contributors
+ 2026 Aaron Bockelie <aaron@bockelie.com>
+License: MIT
+Comment:
+ The geometry of vtium-font's sprites, adapted from Ghostty's sprite font,
+ and the table of the kitty placeholder's diacritics, copied from Ghostty's
+ src/terminal/kitty/graphics_unicode.zig.
+
+Files: vendor/vtium-font-helper/licenses/tiny-skia-LICENSE
+Copyright: 2011 Google Inc.
+ 2020 Yevhenii Reizner
+License: BSD-3-Clause
+Comment:
+ resvg's rasterizer tiny-skia 0.12.0 and tiny-skia-path 0.12.0, built into
+ vtium-config from vendor/.
+
+Files: vendor/vtium/install/palettes/catppuccin-*
+Copyright: 2021 Catppuccin
+License: MIT
+
+Files: vendor/vtium/install/palettes/dracula*
+Copyright: 2023 Dracula Theme
+License: MIT
+
+Files: vendor/vtium/install/palettes/gruvbox-*
+Copyright: 2018 Pavel Pertsev
+License: MIT
+
+Files: vendor/vtium/install/palettes/tokyo-night*
+Copyright: the Tokyo Night authors
+License: Apache-2.0
+Comment:
+ vtium's color schemes, which come with the console's crate. The package
+ vtium installs them, and this one does not.
+
+Files: vendor/vtium-*/tests/*
+Copyright: the holders that vtium's COPYING names for each test fixture
+License: test-fixtures
+Comment:
+ The fixtures of vtium's own tests. No package installs them.
+
+Files: debian/*
+Copyright: 2026 Aaron Bockelie <aaron@bockelie.com>
+License: MIT
+
+License: MIT
+ Permission is hereby granted, free of charge, to any person obtaining
+ a copy of this software and associated documentation files
+ (the "Software"), to deal in the Software without restriction, including
+ without limitation the rights to use, copy, modify, merge, publish,
+ distribute, sublicense, and/or sell copies of the Software, and to
+ permit persons to whom the Software is furnished to do so, subject to
+ the following conditions:
+ .
+ The above copyright notice and this permission notice shall be included
+ in all copies or substantial portions of the Software.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+ OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+ IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ Permission is hereby granted, free of charge, to any person obtaining a
+ copy of data files and any associated documentation (the "Data Files") or
+ software and any associated documentation (the "Software") to deal in the
+ Data Files or Software without restriction, including without limitation
+ the rights to use, copy, modify, merge, publish, distribute, and/or sell
+ copies of the Data Files or Software, and to permit persons to whom the
+ Data Files or Software are furnished to do so, provided that either (a)
+ this copyright and permission notice appear with all copies of the Data
+ Files or Software, or (b) this copyright and permission notice appear in
+ associated Documentation.
+ .
+ THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+ KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+ THIRD PARTY RIGHTS.
+ .
+ IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+ BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+ OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+ WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+ FILES OR SOFTWARE.
+ .
+ Except as contained in this notice, the name of a copyright holder shall
+ not be used in advertising or otherwise to promote the sale, use or other
+ dealings in these Data Files or Software without prior written
+ authorization of the copyright holder.
+ .
+ = arrayref's License, BSD-2-Clause =
+ .
+ The license of arrayref above, as its crate publishes it in its LICENSE file:
+ .
+ Copyright (c) 2015 David Roundy <roundyd@physics.oregonstate.edu>
+ All rights reserved.
+ .
+ Redistribution and use in source and binary forms, with or without
+ modification, are permitted provided that the following conditions are
+ met:
+ .
+ 1. Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+ .
+ 2. Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in the
+    documentation and/or other materials provided with the
+    distribution.
+ .
+ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+ LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+ A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+ HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+ SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+ LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+ (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+License: MIT-open-group
+ Permission to use, copy, modify, distribute, and sell this software and its
+ documentation for any purpose is hereby granted without fee, provided that
+ the above copyright notice appear in all copies and that both that
+ copyright notice and this permission notice appear in supporting
+ documentation.
+ .
+ The above copyright notice and this permission notice shall be included
+ in all copies or substantial portions of the Software.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+ OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+ IN NO EVENT SHALL THE OPEN GROUP BE LIABLE FOR ANY CLAIM, DAMAGES OR
+ OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+ OTHER DEALINGS IN THE SOFTWARE.
+ .
+ Except as contained in this notice, the name of The Open Group shall
+ not be used in advertising or otherwise to promote the sale, use or
+ other dealings in this Software without prior written authorization
+ from The Open Group.
+
+License: Unicode-3.0
+ UNICODE LICENSE V3
+ .
+ COPYRIGHT AND PERMISSION NOTICE
+ .
+ Copyright © 1991-2026 Unicode, Inc.
+ .
+ NOTICE TO USER: Carefully read the following legal agreement. BY
+ DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+ SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+ TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+ DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+ .
+ Permission is hereby granted, free of charge, to any person obtaining a
+ copy of data files and any associated documentation (the "Data Files") or
+ software and any associated documentation (the "Software") to deal in the
+ Data Files or Software without restriction, including without limitation
+ the rights to use, copy, modify, merge, publish, distribute, and/or sell
+ copies of the Data Files or Software, and to permit persons to whom the
+ Data Files or Software are furnished to do so, provided that either (a)
+ this copyright and permission notice appear with all copies of the Data
+ Files or Software, or (b) this copyright and permission notice appear in
+ associated Documentation.
+ .
+ THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+ KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+ THIRD PARTY RIGHTS.
+ .
+ IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+ BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+ OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+ WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+ FILES OR SOFTWARE.
+ .
+ Except as contained in this notice, the name of a copyright holder shall
+ not be used in advertising or otherwise to promote the sale, use or other
+ dealings in these Data Files or Software without prior written
+ authorization of the copyright holder.
+
+License: BSD-3-Clause
+ Redistribution and use in source and binary forms, with or without
+ modification, are permitted provided that the following conditions are
+ met:
+ .
+   * Redistributions of source code must retain the above copyright
+     notice, this list of conditions and the following disclaimer.
+ .
+   * Redistributions in binary form must reproduce the above copyright
+     notice, this list of conditions and the following disclaimer in
+     the documentation and/or other materials provided with the
+     distribution.
+ .
+   * Neither the name of the copyright holder nor the names of its
+     contributors may be used to endorse or promote products derived
+     from this software without specific prior written permission.
+ .
+ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+ LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+ A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+ OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+ SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+ LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+ (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+License: BSD-2-Clause
+ Redistribution and use in source and binary forms, with or without
+ modification, are permitted provided that the following conditions are
+ met:
+ .
+ 1. Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+ .
+ 2. Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in the
+    documentation and/or other materials provided with the
+    distribution.
+ .
+ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+ LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+ A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+ HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+ SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+ LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+ (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+License: 0BSD
+ Permission to use, copy, modify, and/or distribute this software for
+ any purpose with or without fee is hereby granted.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN
+ AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT
+ OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+License: ISC
+ Permission to use, copy, modify, and/or distribute this software for any purpose with or without
+ fee is hereby granted, provided that the above copyright notice and this permission notice appear
+ in all copies.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS
+ SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE
+ AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT,
+ NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+ THIS SOFTWARE.
+
+License: Zlib
+ This software is provided 'as-is', without any express or implied warranty. In
+ no event will the authors be held liable for any damages arising from the use of
+ this software.
+ .
+ Permission is granted to anyone to use this software for any purpose, including
+ commercial applications, and to alter it and redistribute it freely, subject to
+ the following restrictions:
+ .
+ 1. The origin of this software must not be misrepresented; you must not claim
+     that you wrote the original software. If you use this software in a product,
+     an acknowledgment in the product documentation would be appreciated but is
+     not required.
+ .
+ 2. Altered source versions must be plainly marked as such, and must not be
+     misrepresented as being the original software.
+ .
+ 3. This notice may not be removed or altered from any source distribution.
+
+License: Unlicense
+ This is free and unencumbered software released into the public domain.
+ .
+ Anyone is free to copy, modify, publish, use, compile, sell, or
+ distribute this software, either in source code form or as a compiled
+ binary, for any purpose, commercial or non-commercial, and by any
+ means.
+ .
+ In jurisdictions that recognize copyright laws, the author or authors
+ of this software dedicate any and all copyright interest in the
+ software to the public domain. We make this dedication for the benefit
+ of the public at large and to the detriment of our heirs and
+ successors. We intend this dedication to be an overt act of
+ relinquishment in perpetuity of all present and future rights to this
+ software under copyright law.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+ EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+ IN NO EVENT SHALL THE AUTHORS BE LIABLE FOR ANY CLAIM, DAMAGES OR
+ OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+ OTHER DEALINGS IN THE SOFTWARE.
+ .
+ For more information, please refer to <http://unlicense.org/>
+
+License: bzip2-1.0.6
+ Redistribution and use in source and binary forms, with or without
+ modification, are permitted provided that the following conditions
+ are met:
+ .
+ 1. Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+ .
+ 2. The origin of this software must not be misrepresented; you must
+    not claim that you wrote the original software.  If you use this
+    software in a product, an acknowledgment in the product
+    documentation would be appreciated but is not required.
+ .
+ 3. Altered source versions must be plainly marked as such, and must
+    not be misrepresented as being the original software.
+ .
+ 4. The name of the author may not be used to endorse or promote
+    products derived from this software without specific prior written
+    permission.
+ .
+ THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS
+ OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+ WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY
+ DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE
+ GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+ INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+ WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+ NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+License: LLVM-exception
+ As an exception, if, as a result of your compiling your source code, portions
+ of this Software are embedded into an Object form of such source code, you
+ may redistribute such embedded portions in such Object form without complying
+ with the conditions of Sections 4(a), 4(b) and 4(d) of the License.
+ .
+ In addition, if you combine or link compiled forms of this Software with
+ software that is licensed under the GPLv2 ("Combined Software") and if a
+ court of competent jurisdiction determines that the patent provision (Section
+ 3), the indemnity provision (Section 9) or other Section of the License
+ conflicts with the conditions of the GPLv2, you may retroactively and
+ prospectively choose to deem waived or otherwise exclude such Section(s) of
+ the License, but only in their entirety and only with respect to the Combined
+ Software.
+
+License: Apache-2.0
+ On Debian systems, the full text of the Apache License, Version 2.0 can be
+ found in the file /usr/share/common-licenses/Apache-2.0.
+
+License: OFL-1.1
+ The package vtium-config installs the full text of the SIL Open Font License,
+ Version 1.1, as /usr/share/licenses/vtium-config/OFL-1.1.txt. Ubuntu 24.04 and
+ 26.04 do not have it in /usr/share/common-licenses.
+
+License: BSL-1.0
+ Boost Software License - Version 1.0 - August 17th, 2003
+ .
+ Permission is hereby granted, free of charge, to any person or organization
+ obtaining a copy of the software and accompanying documentation covered by
+ this license (the "Software") to use, reproduce, display, distribute,
+ execute, and transmit the Software, and to prepare derivative works of the
+ Software, and to permit third-parties to whom the Software is furnished to
+ do so, all subject to the following:
+ .
+ The copyright notices in the Software and this entire statement, including
+ the above license grant, this restriction and the following disclaimer,
+ must be included in all copies of the Software, in whole or in part, and
+ all derivative works of the Software, unless such copies or derivative
+ works are solely in the form of machine-executable object code generated by
+ a source language processor.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ FITNESS FOR A PARTICULAR PURPOSE, TITLE AND NON-INFRINGEMENT. IN NO EVENT
+ SHALL THE COPYRIGHT HOLDERS OR ANYONE DISTRIBUTING THE SOFTWARE BE LIABLE
+ FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE,
+ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+ DEALINGS IN THE SOFTWARE.
+
+License: LGPL-2.1+
+ This library is free software; you can redistribute it and/or modify it
+ under the terms of the GNU Lesser General Public License as published by
+ the Free Software Foundation; either version 2.1 of the License, or (at
+ your option) any later version.
+ .
+ On Debian systems, the full text of the GNU Lesser General Public License,
+ version 2.1, can be found in the file /usr/share/common-licenses/LGPL-2.1.
+
+License: LicenseRef-CC-BY-2.0-FR
+ Creative Commons Attribution 2.0 France. SPDX has no identifier for this
+ license, so vtium-script-samples names it with a LicenseRef, and this
+ paragraph carries the same name. It lets anyone copy, change and share the
+ work, for money too, and asks each copy to name the author and the license.
+ Its address is https://creativecommons.org/licenses/by/2.0/fr/, and its text
+ is, from https://creativecommons.org/licenses/by/2.0/fr/legalcode:
+ .
+ Paternité - 2.0
+ .
+ Creative Commons n'est pas un cabinet d'avocats et ne fournit pas de
+ services de conseil juridique. La distribution de la présente version de ce
+ contrat ne crée aucune relation juridique entre les parties au contrat
+ présenté ci-après et Creative Commons. Creative Commons fournit cette offre
+ de contrat-type en l'état, à seule fin d'information. Creative Commons ne
+ saurait être tenu responsable des éventuels préjudices résultant du contenu
+ ou de l'utilisation de ce contrat.
+ .
+ Contrat
+ .
+ L'Oeuvre (telle que définie ci-dessous) est mise à disposition selon les
+ termes du présent contrat appelé Contrat Public Creative Commons (dénommé
+ ici « CPCC » ou « Contrat »). L'Oeuvre est protégée par le droit de la
+ propriété littéraire et artistique (droit d'auteur, droits voisins, droits
+ des producteurs de bases de données) ou toute autre loi applicable. Toute
+ utilisation de l'Oeuvre autrement qu'explicitement autorisée selon ce
+ Contrat ou le droit applicable est interdite. L'exercice sur l'Oeuvre de
+ tout droit proposé par le présent contrat vaut acceptation de celui-ci.
+ Selon les termes et les obligations du présent contrat, la partie Offrante
+ propose à la partie Acceptante l'exercice de certains droits présentés
+ ci-après, et l'Acceptant en approuve les termes et conditions d'utilisation.
+ .
+ 1. Définitions
+ .
+   a. « Oeuvre » : oeuvre de l'esprit protégeable par le droit de la
+      propriété littéraire et artistique ou toute loi applicable et qui est
+      mise à disposition selon les termes du présent Contrat.
+ .
+   b. « Oeuvre dite Collective » : une oeuvre dans laquelle l'oeuvre, dans sa
+      forme intégrale et non modifiée, est assemblée en un ensemble collectif
+      avec d'autres contributions qui constituent en elles-mêmes des oeuvres
+      séparées et indépendantes. Constituent notamment des Oeuvres dites
+      Collectives les publications périodiques, les anthologies ou les
+      encyclopédies. Aux termes de la présente autorisation, une oeuvre qui
+      constitue une Oeuvre dite Collective ne sera pas considérée comme une
+      Oeuvre dite Dérivée (telle que définie ci-après).
+ .
+   c. « Oeuvre dite Dérivée » : une oeuvre créée soit à partir de l'Oeuvre
+      seule, soit à partir de l'Oeuvre et d'autres oeuvres préexistantes.
+      Constituent notamment des Oeuvres dites Dérivées les traductions, les
+      arrangements musicaux, les adaptations théâtrales, littéraires ou
+      cinématographiques, les enregistrements sonores, les reproductions par
+      un art ou un procédé quelconque, les résumés, ou toute autre forme sous
+      laquelle l'Oeuvre puisse être remaniée, modifiée, transformée ou
+      adaptée, à l'exception d'une oeuvre qui constitue une Oeuvre dite
+      Collective. Une Oeuvre dite Collective ne sera pas considérée comme une
+      Oeuvre dite Dérivée aux termes du présent Contrat. Dans le cas où
+      l'Oeuvre serait une composition musicale ou un enregistrement sonore,
+      la synchronisation de l'oeuvre avec une image animée sera considérée
+      comme une Oeuvre dite Dérivée pour les propos de ce Contrat.
+ .
+   d. « Auteur original » : la ou les personnes physiques qui ont créé
+      l'Oeuvre.
+ .
+   e. « Offrant » : la ou les personne(s) physique(s) ou morale(s) qui
+      proposent la mise à disposition de l'Oeuvre selon les termes du présent
+      Contrat.
+ .
+   f. « Acceptant » : la personne physique ou morale qui accepte le présent
+      contrat et exerce des droits sans en avoir violé les termes au
+      préalable ou qui a reçu l'autorisation expresse de l'Offrant d'exercer
+      des droits dans le cadre du présent contrat malgré une précédente
+      violation de ce contrat.
+ .
+ 2. Exceptions aux droits exclusifs. Aucune disposition de ce contrat n'a
+ pour intention de réduire, limiter ou restreindre les prérogatives issues
+ des exceptions aux droits, de l'épuisement des droits ou d'autres
+ limitations aux droits exclusifs des ayants droit selon le droit de la
+ propriété littéraire et artistique ou les autres lois applicables.
+ .
+ 3. Autorisation. Soumis aux termes et conditions définis dans cette
+ autorisation, et ceci pendant toute la durée de protection de l'Oeuvre par
+ le droit de la propriété littéraire et artistique ou le droit applicable,
+ l'Offrant accorde à l'Acceptant l'autorisation mondiale d'exercer à titre
+ gratuit et non exclusif les droits suivants :
+ .
+   a. reproduire l'Oeuvre, incorporer l'Oeuvre dans une ou plusieurs Oeuvres
+      dites Collectives et reproduire l'Oeuvre telle qu'incorporée dans
+      lesdites Oeuvres dites Collectives;
+ .
+   b. créer et reproduire des Oeuvres dites Dérivées;
+ .
+   c. distribuer des exemplaires ou enregistrements, présenter, représenter
+      ou communiquer l'Oeuvre au public par tout procédé technique, y compris
+      incorporée dans des Oeuvres Collectives;
+ .
+   d. distribuer des exemplaires ou phonogrammes, présenter, représenter ou
+      communiquer au public des Oeuvres dites Dérivées par tout procédé
+      technique;
+ .
+   e. lorsque l'Oeuvre est une base de données, extraire et réutiliser des
+      parties substantielles de l'Oeuvre.
+ .
+ Les droits mentionnés ci-dessus peuvent être exercés sur tous les supports,
+ médias, procédés techniques et formats. Les droits ci-dessus incluent le
+ droit d'effectuer les modifications nécessaires techniquement à l'exercice
+ des droits dans d'autres formats et procédés techniques. L'exercice de tous
+ les droits qui ne sont pas expressément autorisés par l'Offrant ou dont il
+ n'aurait pas la gestion demeure réservé, notamment les mécanismes de gestion
+ collective obligatoire applicables décrits à l'article 4(c).
+ .
+ 4. Restrictions. L'autorisation accordée par l'article 3 est expressément
+ assujettie et limitée par le respect des restrictions suivantes :
+ .
+   a. L'Acceptant peut reproduire, distribuer, représenter ou communiquer au
+      public l'Oeuvre y compris par voie numérique uniquement selon les
+      termes de ce Contrat. L'Acceptant doit inclure une copie ou l'adresse
+      Internet (Identifiant Uniforme de Ressource) du présent Contrat à toute
+      reproduction ou enregistrement de l'Oeuvre que l'Acceptant distribue,
+      représente ou communique au public y compris par voie numérique.
+      L'Acceptant ne peut pas offrir ou imposer de conditions d'utilisation
+      de l'Oeuvre qui altèrent ou restreignent les termes du présent Contrat
+      ou l'exercice des droits qui y sont accordés au bénéficiaire.
+      L'Acceptant ne peut pas céder de droits sur l'Oeuvre. L'Acceptant doit
+      conserver intactes toutes les informations qui renvoient à ce Contrat
+      et à l'exonération de responsabilité. L'Acceptant ne peut pas
+      reproduire, distribuer, représenter ou communiquer au public l'Oeuvre,
+      y compris par voie numérique, en utilisant une mesure technique de
+      contrôle d'accès ou de contrôle d'utilisation qui serait contradictoire
+      avec les termes de cet Accord contractuel. Les mentions ci-dessus
+      s'appliquent à l'Oeuvre telle qu'incorporée dans une Oeuvre dite
+      Collective, mais, en dehors de l'Oeuvre en elle-même, ne soumettent pas
+      l'Oeuvre dite Collective, aux termes du présent Contrat. Si l'Acceptant
+      crée une Oeuvre dite Collective, à la demande de tout Offrant, il
+      devra, dans la mesure du possible, retirer de l'Oeuvre dite Collective
+      toute référence au dit Offrant, comme demandé. Si l'Acceptant crée une
+      Oeuvre dite Collective, à la demande de tout Auteur, il devra, dans la
+      mesure du possible, retirer de l'Oeuvre dite Collective toute référence
+      au dit Auteur, comme demandé. Si l'Acceptant crée une Oeuvre dite
+      Dérivée, à la demande de tout Offrant, il devra, dans la mesure du
+      possible, retirer de l'Oeuvre dite Dérivée toute référence au dit
+      Offrant, comme demandé. Si l'Acceptant crée une Oeuvre dite Dérivée, à
+      la demande de tout Auteur, il devra, dans la mesure du possible,
+      retirer de l'Oeuvre dite Dérivée toute référence au dit Auteur, comme
+      demandé.
+ .
+   b. Si l'Acceptant reproduit, distribue, représente ou communique au
+      public, y compris par voie numérique, l'Oeuvre ou toute Oeuvre dite
+      Dérivée ou toute Oeuvre dite Collective, il doit conserver intactes
+      toutes les informations sur le régime des droits et en attribuer la
+      paternité à l'Auteur Original, de manière raisonnable au regard au
+      médium ou au moyen utilisé. Il doit communiquer le nom de l'Auteur
+      Original ou son éventuel pseudonyme s'il est indiqué ; le titre de
+      l'Oeuvre Originale s'il est indiqué ; dans la mesure du possible,
+      l'adresse Internet ou Identifiant Uniforme de Ressource (URI), s'il
+      existe, spécifié par l'Offrant comme associé à l'Oeuvre, à moins que
+      cette adresse ne renvoie pas aux informations légales (paternité et
+      conditions d'utilisation de l'Oeuvre). Dans le cas d'une Oeuvre dite
+      Dérivée, il doit indiquer les éléments identifiant l'utilisation
+      l'Oeuvre dans l'Oeuvre dite Dérivée par exemple « Traduction anglaise
+      de l'Oeuvre par l'Auteur Original » ou « Scénario basé sur l'Oeuvre par
+      l'Auteur Original ». Ces obligations d'attribution de paternité doivent
+      être exécutées de manière raisonnable. Cependant, dans le cas d'une
+      Oeuvre dite Dérivée ou d'une Oeuvre dite Collective, ces informations
+      doivent, au minimum, apparaître à la place et de manière aussi visible
+      que celles à laquelle apparaissent les informations de même nature.
+ .
+   c. Dans le cas où une utilisation de l'Oeuvre serait soumise à un régime
+      légal de gestion collective obligatoire, l'Offrant se réserve le droit
+      exclusif de collecter ces redevances par l'intermédiaire de la société
+      de perception et de répartition des droits compétente. Sont notamment
+      concernés la radiodiffusion et la communication dans un lieu public de
+      phonogrammes publiés à des fins de commerce, certains cas de
+      retransmission par câble et satellite, la copie privée d'Oeuvres fixées
+      sur phonogrammes ou vidéogrammes, la reproduction par reprographie.
+ .
+ 5. Garantie et exonération de responsabilité
+ .
+   a. En mettant l'Oeuvre à la disposition du public selon les termes de ce
+      Contrat, l'Offrant déclare de bonne foi qu'à sa connaissance et dans
+      les limites d'une enquête raisonnable :
+ .
+     i. L'Offrant a obtenu tous les droits sur l'Oeuvre nécessaires pour
+        pouvoir autoriser l'exercice des droits accordés par le présent
+        Contrat, et permettre la jouissance paisible et l'exercice licite de
+        ces droits, ceci sans que l'Acceptant n'ait aucune obligation de
+        verser de rémunération ou tout autre paiement ou droits, dans la
+        limite des mécanismes de gestion collective obligatoire applicables
+        décrits à l'article 4(e);
+ .
+     ii. L'Oeuvre n'est constitutive ni d'une violation des droits de tiers,
+        notamment du droit de la propriété littéraire et artistique, du droit
+        des marques, du droit de l'information, du droit civil ou de tout
+        autre droit, ni de diffamation, de violation de la vie privée ou de
+        tout autre préjudice délictuel à l'égard de toute tierce partie.
+ .
+   b. A l'exception des situations expressément mentionnées dans le présent
+      Contrat ou dans un autre accord écrit, ou exigées par la loi
+      applicable, l'Oeuvre est mise à disposition en l'état sans garantie
+      d'aucune sorte, qu'elle soit expresse ou tacite, y compris à l'égard du
+      contenu ou de l'exactitude de l'Oeuvre.
+ .
+ 6. Limitation de responsabilité. A l'exception des garanties d'ordre public
+ imposées par la loi applicable et des réparations imposées par le régime de
+ la responsabilité vis-à-vis d'un tiers en raison de la violation des
+ garanties prévues par l'article 5 du présent contrat, l'Offrant ne sera en
+ aucun cas tenu responsable vis-à-vis de l'Acceptant, sur la base d'aucune
+ théorie légale ni en raison d'aucun préjudice direct, indirect, matériel ou
+ moral, résultant de l'exécution du présent Contrat ou de l'utilisation de
+ l'Oeuvre, y compris dans l'hypothèse où l'Offrant avait connaissance de la
+ possible existence d'un tel préjudice.
+ .
+ 7. Résiliation
+ .
+   a. Tout manquement aux termes du contrat par l'Acceptant entraîne la
+      résiliation automatique du Contrat et la fin des droits qui en
+      découlent. Cependant, le contrat conserve ses effets envers les
+      personnes physiques ou morales qui ont reçu de la part de l'Acceptant,
+      en exécution du présent contrat, la mise à disposition d'Oeuvres dites
+      Dérivées, ou d'Oeuvres dites Collectives, ceci tant qu'elles respectent
+      pleinement leurs obligations. Les sections 1, 2, 5, 6 et 7 du contrat
+      continuent à s'appliquer après la résiliation de celui-ci.
+ .
+   b. Dans les limites indiquées ci-dessus, le présent Contrat s'applique
+      pendant toute la durée de protection de l'Oeuvre selon le droit
+      applicable. Néanmoins, l'Offrant se réserve à tout moment le droit
+      d'exploiter l'Oeuvre sous des conditions contractuelles différentes, ou
+      d'en cesser la diffusion; cependant, le recours à cette option ne doit
+      pas conduire à retirer les effets du présent Contrat (ou de tout
+      contrat qui a été ou doit être accordé selon les termes de ce Contrat),
+      et ce Contrat continuera à s'appliquer dans tous ses effets jusqu'à ce
+      que sa résiliation intervienne dans les conditions décrites ci-dessus.
+ .
+ 8. Divers
+ .
+   a. A chaque reproduction ou communication au public par voie numérique de
+      l'Oeuvre ou d'une Oeuvre dite Collective par l'Acceptant, l'Offrant
+      propose au bénéficiaire une offre de mise à disposition de l'Oeuvre
+      dans des termes et conditions identiques à ceux accordés à la partie
+      Acceptante dans le présent Contrat.
+ .
+   b. A chaque reproduction ou communication au public par voie numérique
+      d'une Oeuvre dite Dérivée par l'Acceptant, l'Offrant propose au
+      bénéficiaire une offre de mise à disposition du bénéficiaire de
+      l'Oeuvre originale dans des termes et conditions identiques à ceux
+      accordés à la partie Acceptante dans le présent Contrat.
+ .
+   c. La nullité ou l'inapplicabilité d'une quelconque disposition de ce
+      Contrat au regard de la loi applicable n'affecte pas celle des autres
+      dispositions qui resteront pleinement valides et applicables. Sans
+      action additionnelle par les parties à cet accord, lesdites
+      dispositions devront être interprétées dans la mesure minimum
+      nécessaire à leur validité et leur applicabilité.
+ .
+   d. Aucune limite, renonciation ou modification des termes ou dispositions
+      du présent Contrat ne pourra être acceptée sans le consentement écrit
+      et signé de la partie compétente.
+ .
+   e. Ce Contrat constitue le seul accord entre les parties à propos de
+      l'Oeuvre mise ici à disposition. Il n'existe aucun élément annexe,
+      accord supplémentaire ou mandat portant sur cette Oeuvre en dehors des
+      éléments mentionnés ici. L'Offrant ne sera tenu par aucune disposition
+      supplémentaire qui pourrait apparaître dans une quelconque
+      communication en provenance de l'Acceptant. Ce Contrat ne peut être
+      modifié sans l'accord mutuel écrit de l'Offrant et de l'Acceptant.
+ .
+   f. Le droit applicable est le droit français.
+ .
+ Creative Commons n'est pas partie à ce Contrat et n'offre aucune forme de
+ garantie relative à l'Oeuvre. Creative Commons décline toute responsabilité
+ à l'égard de l'Acceptant ou de toute autre partie, quel que soit le
+ fondement légal de cette responsabilité et quel que soit le préjudice subi,
+ direct, indirect, matériel ou moral, qui surviendrait en rapport avec le
+ présent Contrat. Cependant, si Creative Commons s'est expressément identifié
+ comme Offrant pour mettre une Oeuvre à disposition selon les termes de ce
+ Contrat, Creative Commons jouira de tous les droits et obligations d'un
+ Offrant.
+ .
+ A l'exception des fins limitées à informer le public que l'Oeuvre est mise à
+ disposition sous CPCC, aucune des parties n'utilisera la marque « Creative
+ Commons » ou toute autre indication ou logo afférent sans le consentement
+ préalable écrit de Creative Commons. Toute utilisation autorisée devra être
+ effectuée en conformité avec les lignes directrices de Creative Commons à
+ jour au moment de l'utilisation, telles qu'elles sont disponibles sur son
+ site Internet ou sur simple demande.
+ .
+ Creative Commons peut être contacté à https://creativecommons.org/ .
+
+License: public-domain
+ Unscii is in the public domain; its author, Viznut, released it without
+ restriction.
+
+License: test-fixtures
+ Each fixture's license is the one that NOTICES, or vtium's COPYING for the
+ crates in vendor/, names for it, and its text lies beside the fixture in the
+ source tree: the Bitstream Vera Fonts license for DejaVu Sans Mono's subsets,
+ the SIL Open Font License 1.1 or the Apache License 2.0 for the other fonts,
+ HarfRust's MIT license and HarfBuzz's MIT ("Old MIT") license for the shaping
+ cases, xkeyboard-config's X11 and MIT-style notices for the keyboard layouts,
+ and the Unicode License v3 for the lists made from Unicode's test data. The
+ fixtures are not installed.

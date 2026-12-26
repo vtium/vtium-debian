@@ -8,8 +8,10 @@ Comment:
  vtium's COPYING lists the authors, and the notice of each third-party part
  vtium builds in or installs. The installed packages carry COPYING and the
  license texts it names in /usr/share/licenses/vtium/ and
- /usr/share/licenses/vtium-terminfo/, and the vendor archive's manifest, with
- each crate's version and license, in
+ /usr/share/licenses/vtium-terminfo/. The package vtium also carries the
+ notices of the crates that its programs link, in
+ /usr/share/licenses/vtium/crate-notices.txt, and the vendor archive's
+ manifest, with each crate's version and license, in
  /usr/share/doc/vtium/vtium-VERSION-dependencies.tsv.
 
 Files: *
@@ -92,7 +94,7 @@ Files: crates/vtium-term/src/unicode/*
  crates/vtium-font/src/marks/data.rs
  crates/vtium-font/src/syllable/data.rs
  crates/vtium-font-helper/src/shaping/data.rs
- crates/vtium-config/gen-shaping/*
+ tools/gen-shaping/*
  crates/vtium-font-helper/src/cover.rs
 Copyright: 1991-2026 Unicode, Inc.
 License: Unicode-3.0
@@ -100,8 +102,8 @@ Comment:
  The tables made from the Unicode Character Database 18.0.0, Unicode's
  emoji data, the Unicode Common Locale Data Repository 49 and Unicode's
  mapping files for GB2312, GBK, Big5, JIS X 0208 and KS X 1001, which vtium
- and vtium-config build in. COPYING names each table and the generator that
- writes it.
+ and vtium-font-helper build in. COPYING names each table and the generator
+ that writes it.
 
 Files: crates/vtium-font/src/sprite.rs
  crates/vtium-term/src/placeholder.rs
@@ -113,13 +115,13 @@ Comment:
  and the table of the kitty placeholder's diacritics, copied from Ghostty's
  src/terminal/kitty/graphics_unicode.zig.
 
-Files: crates/vtium-config/licenses/tiny-skia-LICENSE
+Files: crates/vtium-font-helper/licenses/tiny-skia-LICENSE
 Copyright: 2011 Google Inc.
  2020 Yevhenii Reizner
 License: BSD-3-Clause
 Comment:
  resvg's rasterizer tiny-skia 0.12.0 and tiny-skia-path 0.12.0, built into
- vtium-config from vendor/. The license text is installed as
+ vtium-font-helper from vendor/. The license text is installed as
  /usr/share/licenses/vtium/tiny-skia-LICENSE.
 
 Files: crates/vtium-script-samples/*
@@ -127,11 +129,12 @@ Copyright: the Tatoeba contributors that crates/vtium-script-samples/NOTICE name
  2026 Aaron Bockelie <aaron@bockelie.com>
 License: CC-BY-2.0-FR
 Comment:
- The sentences that vtium-config's Fonts tab shows on its script sample
- cards come from Tatoeba, https://tatoeba.org, unchanged. Each is the work
- of its contributor; COPYING names the sentences and their contributors, and
+ Sentences from Tatoeba, https://tatoeba.org, unchanged. Each is the work of
+ its contributor; COPYING names the sentences and their contributors, and
  crates/vtium-script-samples/NOTICE gives each sentence's text. The Braille
- card is written for vtium and comes under vtium's MIT license.
+ card is written for vtium and comes under vtium's MIT license. No program of
+ this package holds the crate. vtium-config, a package of its own, shows the
+ sentences on its script sample cards.
 
 Files: crates/vtium/install/palettes/catppuccin-*
 Copyright: 2021 Catppuccin
@@ -163,8 +166,8 @@ Comment:
  installs them.
 
 Files: vendor/*
-Copyright: the authors of each crate, as each crate's Cargo.toml and license
- files in vendor/ name them
+Copyright: the authors of each crate. For the crates that the programs link,
+ /usr/share/licenses/vtium/crate-notices.txt names them.
 License: Apache-2.0 or MIT or 0BSD or BSD-2-Clause or BSD-3-Clause or BSL-1.0
  or ISC or LGPL-2.1+ or Unicode-3.0 or Unlicense or Zlib or bzip2-1.0.6 or
  LLVM-exception
@@ -498,17 +501,40 @@ License: Apache-2.0
  found in the file /usr/share/common-licenses/Apache-2.0.
 
 License: OFL-1.1
- On Debian systems, the full text of the SIL Open Font License, Version 1.1
- can be found in the file /usr/share/common-licenses/OFL-1.1.
+ The package vtium installs the full text of the SIL Open Font License,
+ Version 1.1, as /usr/share/licenses/vtium/OFL-1.1.txt. Ubuntu 24.04 and
+ 26.04 do not have it in /usr/share/common-licenses.
 
 License: CC-BY-4.0
- On Debian systems, the full text of the Creative Commons Attribution 4.0
- International License can be found in the file
- /usr/share/common-licenses/CC-BY-4.0.
+ The package vtium installs the full text of the Creative Commons Attribution
+ 4.0 International License as
+ /usr/share/licenses/vtium/cullet-mono/codicons-LICENSE.txt. Ubuntu 24.04 and
+ 26.04 do not have it in /usr/share/common-licenses.
 
 License: BSL-1.0
- On Debian systems, the full text of the Boost Software License, Version
- 1.0 can be found in the file /usr/share/common-licenses/BSL-1.0.
+ Boost Software License - Version 1.0 - August 17th, 2003
+ .
+ Permission is hereby granted, free of charge, to any person or organization
+ obtaining a copy of the software and accompanying documentation covered by
+ this license (the "Software") to use, reproduce, display, distribute,
+ execute, and transmit the Software, and to prepare derivative works of the
+ Software, and to permit third-parties to whom the Software is furnished to
+ do so, all subject to the following:
+ .
+ The copyright notices in the Software and this entire statement, including
+ the above license grant, this restriction and the following disclaimer,
+ must be included in all copies of the Software, in whole or in part, and
+ all derivative works of the Software, unless such copies or derivative
+ works are solely in the form of machine-executable object code generated by
+ a source language processor.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ FITNESS FOR A PARTICULAR PURPOSE, TITLE AND NON-INFRINGEMENT. IN NO EVENT
+ SHALL THE COPYRIGHT HOLDERS OR ANYONE DISTRIBUTING THE SOFTWARE BE LIABLE
+ FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE,
+ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+ DEALINGS IN THE SOFTWARE.
 
 License: LGPL-2.1+
  This library is free software; you can redistribute it and/or modify it

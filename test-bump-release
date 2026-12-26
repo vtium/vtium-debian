@@ -30,11 +30,12 @@ fail() {
 }
 
 # The clone, with the working copy's bump-release, sources.tsv, README and
-# changelog committed in it, so a change to them is tested before it is
-# committed.
+# changelog committed in it, and the same files of the other two source
+# packages, so a change to them is tested before it is committed.
 git clone -q "$here" "$tmp/clone"
 cd "$tmp/clone"
-for f in bump-release sources.tsv README.md debian/changelog; do
+for f in bump-release sources.tsv README.md debian/changelog ci/package vtium-tools/debian/rules \
+	vtium-{config,tools}/{sources.tsv,debian/changelog}; do
 	mkdir -p "$(dirname "$f")"
 	cp "$here/$f" "$f"
 	git add "$f"
@@ -137,8 +138,19 @@ api "$tmp/same.json" "$start:pre" v0.1.0-alpha.1:pre
 unchanged "the release the packaging builds changes nothing" "$(run "$tmp/same.json")"
 api "$tmp/older.json" v0.1.0-alpha.1:pre v0.0.9
 unchanged "an older release changes nothing" "$(run "$tmp/older.json")"
+# A program with no release yet, as vtium-config and vtium-tools are before
+# their first one, changes nothing. The run passes, and a notice says so.
 api "$tmp/empty.json"
-unchanged "no release at all changes nothing" "$(run "$tmp/empty.json")"
+for p in vtium vtium-config vtium-tools; do
+	git reset -q --hard "$base"
+	if ! out=$(VTIUM_RELEASES_JSON=$tmp/empty.json ./bump-release "$p" 2>"$tmp/err"); then
+		fail "no release of $p passes" "it failed: $(cat "$tmp/err")"
+	else
+		unchanged "no release of $p passes and changes nothing" "$out"
+	fi
+	grep -qF "::notice::vtium/$p has no release yet" "$tmp/err" && ok "a notice says that $p has no release" ||
+		fail "a notice says that $p has no release" "stderr: $(cat "$tmp/err")"
+done
 
 # A draft is passed over, however new.
 api "$tmp/draft.json" v9.0.0:draft "$start:pre"
@@ -232,8 +244,10 @@ grep -qF '::warning::bump-release passes over the release v9.0.0-RC.1' <<<"$err"
 # changes nothing, rather than read as no newer release.
 printf '<html>API rate limit exceeded</html>\n' >"$tmp/html.json"
 printf '{"message":"API rate limit exceeded"}\n' >"$tmp/object.json"
+printf '[{"message":"Server Error"}]\n' >"$tmp/no-tag.json"
+printf '[null]\n' >"$tmp/null.json"
 : >"$tmp/blank.json"
-for answer in html object blank; do
+for answer in html object no-tag null blank; do
 	try run "$tmp/$answer.json"
 	if [ "$bump_status" != 0 ] && grep -qE "GitHub's API (answered with something other than a list|gave an empty answer)" <<<"$err" &&
 		[ -z "$(git status --porcelain)" ]; then
@@ -265,7 +279,7 @@ git reset -q --hard "$base"
 sed -i 's/^include_prereleases=yes$/include_prereleases=no/' bump-release
 grep -qx 'include_prereleases=no' bump-release || fail "the setting include_prereleases" "bump-release has no line include_prereleases=yes"
 git commit -q -am "releases only"
-out=$(VTIUM_RELEASES_JSON=$tmp/newer.json ./bump-release)
+out=$(VTIUM_RELEASES_JSON=$tmp/newer.json ./bump-release 2>/dev/null)
 [ -z "$out" ] && [ -z "$(git status --porcelain)" ] && ok "with include_prereleases=no, a pre-release changes nothing" ||
 	fail "with include_prereleases=no, a pre-release changes nothing" "it printed '$out'"
 out=$(VTIUM_RELEASES_JSON=$tmp/final.json ./bump-release)
@@ -293,6 +307,91 @@ sed -i '/^| `vtium` |/d' README.md
 git commit -q -am "no row for vtium"
 try env VTIUM_RELEASES_JSON="$tmp/newer.json" ./bump-release
 refused "a README without the row for vtium is refused" "README.md has no row for vtium"
+
+# vtium-config and vtium-tools have releases and versions of their own.
+# before is a clone where neither has been built from a release yet.
+git reset -q --hard "$base"
+for p in vtium-config vtium-tools; do
+	sed -i '/^[^#]/d' "$p/sources.tsv"
+	printf '%s (0.1.0~alpha.19-1) trixie; urgency=medium\n\n  * First.\n\n -- A Person <person@example.com>  %s\n' "$p" "$VTIUM_BUMP_DATE" >"$p/debian/changelog"
+	sed -i "/^| \`$p\` |/s/the tag \`[^\`]*\`/the tag \`v0.1.0-alpha.19\`/" README.md
+	for tag in v0.1.0-alpha.19 v9.0.0-alpha.1; do
+		for f in "$p-${tag#v}.tar.gz" "$p-${tag#v}-vendor.tar.zst" "$p-${tag#v}-dependencies.tsv"; do
+			printf '%s  %s\n' "$(sha_of "$f")" "$f"
+		done >"$tmp/sums/$p-$tag"
+	done
+done
+git commit -q --allow-empty -am "no release of vtium-config or vtium-tools yet"
+before=$(git rev-parse HEAD)
+for p in vtium-config vtium-tools; do
+	mkdir "$tmp/$p"
+	for tag in v0.1.0-alpha.19 v9.0.0-alpha.1; do cp "$tmp/sums/$p-$tag" "$tmp/$p/$tag.SHA256SUMS"; done
+	export VTIUM_SHA256SUMS=$tmp/$p
+	git reset -q --hard "$before"
+
+	# The first release fills in the rows. Its version is the one the
+	# changelog names already.
+	api "$tmp/first.json" v0.1.0-alpha.19:pre
+	out=$(VTIUM_RELEASES_JSON=$tmp/first.json ./bump-release "$p")
+	grep -qx current=none <<<"$out" && grep -qx tag=v0.1.0-alpha.19 <<<"$out" && grep -qx 'version=0.1.0~alpha.19-1' <<<"$out" &&
+		ok "the first release of $p prints the move" || fail "the first release of $p prints the move" "got: $out"
+	want=$(for f in "$p-0.1.0-alpha.19.tar.gz" "$p-0.1.0-alpha.19-vendor.tar.zst" "$p-0.1.0-alpha.19-dependencies.tsv"; do
+		printf '%s\t%s\thttps://github.com/vtium/%s/releases/download/v0.1.0-alpha.19/%s\n' "$f" "$(sha_of "$f")" "$p" "$f"
+	done)
+	[ "$(grep -v '^#' "$p/sources.tsv")" = "$want" ] && ok "the first release of $p writes its three rows" ||
+		fail "the first release of $p writes its three rows" "they are: $(grep -v '^#' "$p/sources.tsv")"
+	[ "$(git status --porcelain)" = " M $p/sources.tsv" ] && ok "the first release of $p changes its sources.tsv alone" ||
+		fail "the first release of $p changes its sources.tsv alone" "it changed: $(git status --porcelain | tr '\n' ' ')"
+	git commit -q -am "the first release of $p"
+
+	# The next one moves the package's own files, and vtium's stay.
+	api "$tmp/second.json" v9.0.0-alpha.1:pre v0.1.0-alpha.19:pre
+	out=$(VTIUM_RELEASES_JSON=$tmp/second.json ./bump-release "$p")
+	grep -qx current=v0.1.0-alpha.19 <<<"$out" && grep -qx tag=v9.0.0-alpha.1 <<<"$out" &&
+		ok "the next release of $p prints the move" || fail "the next release of $p prints the move" "got: $out"
+	[ "$(git status --porcelain | awk '{ print $2 }' | sort | tr '\n' ' ')" = "README.md $p/debian/changelog $p/sources.tsv " ] &&
+		ok "the next release of $p changes the files of $p alone" ||
+		fail "the next release of $p changes the files of $p alone" "it changed: $(git status --porcelain | tr '\n' ' ')"
+	[ "$(head -n 3 "$p/debian/changelog")" = "$p (9.0.0~alpha.1-1) trixie; urgency=medium
+
+  * Build $p v9.0.0-alpha.1, in place of v0.1.0-alpha.19." ] && ok "the changelog of $p starts with the new entry" ||
+		fail "the changelog of $p starts with the new entry" "it reads: $(head -n 3 "$p/debian/changelog")"
+	[ "$(grep -v '^#' "$p/sources.tsv" | grep -c "vtium/$p/releases/download/v9.0.0-alpha.1/$p-9.0.0-alpha.1")" = 3 ] &&
+		[ "$(grep -vc '^#' "$p/sources.tsv")" = 3 ] && ok "the rows of $p take the place of the old ones" ||
+		fail "the rows of $p take the place of the old ones" "they are: $(grep -v '^#' "$p/sources.tsv")"
+	[ "$(git diff -U0 -- README.md | grep -c '^[-+]| ')" = 2 ] && git diff -U0 -- README.md | grep "^+| \`$p\` |.*the tag \`v9.0.0-alpha.1\`" >/dev/null &&
+		ok "the README's row of $p names the new tag, and the other rows stay" ||
+		fail "the README's row of $p names the new tag, and the other rows stay" "$(git diff -U0 -- README.md)"
+done
+
+# The three bumps can be open at once, and each merges into main after the
+# others. git calls two changes to neighboring lines a conflict, so the rows
+# that they change in the README's table must not be next to each other.
+git reset -q --hard "$before"
+export VTIUM_SHA256SUMS=$tmp/sums
+api "$tmp/together.json" v9.0.0-alpha.1:pre
+for p in vtium vtium-config vtium-tools; do
+	git checkout -q -B "bump-$p" "$before"
+	[ "$p" = vtium ] || export VTIUM_SHA256SUMS=$tmp/$p
+	VTIUM_RELEASES_JSON=$tmp/together.json ./bump-release "$p" >/dev/null
+	git commit -q -am "the bump of $p"
+done
+git checkout -q -B together "$before"
+for p in vtium vtium-config vtium-tools; do
+	if out=$(git merge -q --no-edit "bump-$p" 2>&1); then
+		ok "the bump of $p merges beside the others"
+	else
+		fail "the bump of $p merges beside the others" "$out"
+		git merge --abort
+	fi
+done
+git reset -q --hard "$before"
+try ./bump-release vtium-fonts
+refused "a package this repository does not build is refused" "usage: bump-release"
+sed -i '/^[^#]/{/^vtium-/d}' sources.tsv
+git commit -q -am "no release of vtium"
+try env VTIUM_RELEASES_JSON="$tmp/newer.json" ./bump-release
+refused "vtium itself cannot start without a release" "sources.tsv takes no file from vtium/vtium's releases"
 
 if [ "$fails" = 0 ]; then
 	echo "test-bump-release: every case passed"

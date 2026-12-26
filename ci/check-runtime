@@ -1,7 +1,10 @@
 #!/bin/bash
 # In a fresh runtime container, check what apt just installed. A package
 # can install cleanly while it lacks a feature, a helper, or its unit.
+#
+#   check-runtime [PACKAGE]    the source package, vtium by default
 set -euo pipefail
+package=${1:-vtium}
 
 for tool in rustc cargo cc; do
 	if command -v "$tool" >/dev/null; then
@@ -10,19 +13,107 @@ for tool in rustc cargo cc; do
 	fi
 done
 
-version=$(dpkg-query -W -f='${Version}' vtium)
+version=$(dpkg-query -W -f='${Version}' "$package")
 upstream=${version%-*}
+trial=
+if [[ $upstream == *+* ]]; then
+	# A trial, whose program names the release before it.
+	trial=yes
+	upstream=${upstream%%+*}
+fi
+
+# owns PACKAGE PATH...: PACKAGE holds each path. Ubuntu's container image tells
+# dpkg to leave out the man pages, so those need only be in the package.
+owns() {
+	local pkg=$1 path
+	shift
+	for path; do
+		if ! dpkg -L "$pkg" | grep -Fx "$path" >/dev/null || [[ ! -e $path && $path != /usr/share/man/* ]]; then
+			echo "$pkg does not hold $path" >&2
+			exit 1
+		fi
+	done
+}
+# notices PACKAGE PROGRAM...: PACKAGE holds the copyright notices of the crates
+# that each PROGRAM links.
+notices() {
+	local pkg=$1 file=/usr/share/licenses/$1/crate-notices.txt program
+	shift
+	owns "$pkg" "$file"
+	for program; do
+		if ! grep "^- $program [0-9]" "$file"; then
+			echo "$file does not name $program" >&2
+			exit 1
+		fi
+	done
+}
+# as_user COMMAND...: vtium-config refuses to run as root.
+as_user() { setpriv --reuid nobody --regid nogroup --clear-groups env HOME=/tmp "$@"; }
+
+# Every license file that the package's copyright file names is here. Ubuntu
+# has fewer texts in /usr/share/common-licenses than Debian.
+grep -oE '/usr/share/(common-)?licenses/[^ ]*[^ .,]' "/usr/share/doc/$package/copyright" | sort -u | while read -r path; do
+	if [[ ! -e $path ]]; then
+		echo "The copyright file of $package names $path, which is not here" >&2
+		exit 1
+	fi
+done
+
+case $package in
+vtium-config)
+	owns vtium-config /usr/bin/{vtium-config,vtcfg} /usr/share/man/man1/{vtium-config,vtcfg}.1.gz \
+		/usr/share/bash-completion/completions/{vtium-config,vtcfg} \
+		/usr/share/fish/vendor_completions.d/{vtium-config,vtcfg}.fish \
+		/usr/share/zsh/vendor-completions/_vtium-config \
+		/usr/share/licenses/vtium-config/{LICENSE,NOTICES,vtium-LICENSE,vtium-COPYING,script-samples-NOTICE,OFL-1.1.txt,tiny-skia-LICENSE}
+	notices vtium-config vtium-config
+	for tool in vtium-config vtcfg 'vtium config'; do
+		# shellcheck disable=SC2086 # the last one is two words
+		test "$(as_user $tool --version)" = "vtium-config ${upstream/\~/-}"
+	done
+	as_user vtium-config active | grep '^font' >/dev/null
+	if [[ ! -e /etc/vtium/vtium.conf ]]; then
+		# The defaults that debian/rules builds this console with.
+		test "$(as_user vtium-config get display-buffers)" = $'display-buffers\t3\tdefault'
+		test "$(as_user vtium-config get hwaccel)" = $'hwaccel\ton\tdefault'
+	fi
+	echo 'vtium-config runs under its three names.'
+	exit
+	;;
+vtium-tools)
+	owns vtium-tools /usr/bin/{vtium-tools,vtium-clipboard,vticlip} \
+		/usr/share/licenses/vtium-tools/{LICENSE,NOTICES,vtium-LICENSE,vtium-COPYING}
+	notices vtium-tools vtium-tools
+	report=$(vtium-tools --version)
+	test "$(vt --version)" = "$report"
+	# Until its first release, the program names a version of its own.
+	[[ -n $trial ]] || test "$report" = "vtium-tools ${upstream/\~/-}"
+	vt help copy | grep -F 'vt copy' >/dev/null
+	vtium-clipboard --help >/dev/null
+	printf '\260\261\262' >/tmp/shades.ans
+	test "$(vt art --print --width 3 /tmp/shades.ans | grep -c '░▒▓')" = 1
+	echo 'vtium-tools runs, and so do its other names.'
+	exit
+	;;
+esac
+
 report=$(vtium --version)
 printf '%s\n' "$report"
 grep -Fx "vtium ${upstream/\~/-}" <<<"$report" >/dev/null
 grep -Fx 'features bidi filters gpu images libseat logind scroll-pan session-processes split' <<<"$report" >/dev/null
 test -x /usr/bin/vtium-font-helper
 test -x /usr/bin/vtium-image
+notices vtium vtium vtium-font-helper vtium-image
 test -f /usr/lib/systemd/system/vtium-seat-split@.service
 test -f /etc/pam.d/vtium
 if grep -qx ID=ubuntu /etc/os-release; then
     test -s /etc/needrestart/conf.d/vtium.conf
 fi
 vtium check-config
+# The other two source packages own these names.
+if dpkg -L vtium | grep -E '/(_?vtium-config|vtcfg|vtium-clipboard|vticlip)(\.|$)'; then
+	echo 'vtium still holds files of vtium-config or vtium-tools' >&2
+	exit 1
+fi
 infocmp -x xterm-vtium >/dev/null
 getent passwd vtium vtium-session vtium-image

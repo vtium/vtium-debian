@@ -1,0 +1,109 @@
+#!/bin/bash
+# Tests prepare-source in a scratch copy of this repository, with small files
+# in place of the releases. It downloads nothing and changes nothing here.
+#
+#   ./test-prepare-source
+#
+# Needs bash, sha256sum, tar and zstd.
+
+# Each case reads "CONDITION && ok || fail": ok only prints, so fail runs
+# exactly when CONDITION fails.
+# shellcheck disable=SC2015
+set -euo pipefail
+cd "$(dirname "$(readlink -f "$0")")"
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+mkdir -p "$tmp/repo/ci" "$tmp/cache"
+cp prepare-source "$tmp/repo/"
+cp ci/package "$tmp/repo/ci/"
+cp -R debian sources.tsv vtium-config vtium-tools "$tmp/repo/"
+cd "$tmp/repo"
+
+fails=0
+ok() { echo "ok   $1"; }
+fail() {
+	echo "FAIL $1: $2"
+	fails=$((fails + 1))
+}
+
+# release NAME VERSION DIR: the three files of a release and their list.
+release() {
+	local name=$1 stem=$1-$2 dir=$3
+	mkdir -p "$dir" "$tmp/tree/$stem" "$tmp/vendor/vendor/crate" "$tmp/vendor/.cargo"
+	echo "$stem" >"$tmp/tree/$stem/Makefile"
+	echo "$name" >"$tmp/vendor/vendor/crate/lib.rs"
+	echo '[source]' >"$tmp/vendor/.cargo/config.toml"
+	tar -czf "$dir/$stem.tar.gz" -C "$tmp/tree" "$stem"
+	tar -c -C "$tmp/vendor" .cargo vendor | zstd -q -o "$dir/$stem-vendor.tar.zst"
+	echo "$stem" >"$dir/$stem-dependencies.tsv"
+	echo 'not for the build' >"$dir/$stem.zip"
+	(cd "$dir" && sha256sum -- * >SHA256SUMS)
+}
+# refused CASE MESSAGE ARGUMENTS...: prepare-source fails with MESSAGE.
+refused() {
+	local case=$1 message=$2 said
+	shift 2
+	if said=$(./prepare-source --cache "$tmp/cache" "$@" 2>&1); then
+		fail "$case" "it passed: $said"
+	elif ! grep -qF -- "$message" <<<"$said"; then
+		fail "$case" "got: $said"
+	else
+		ok "$case"
+	fi
+}
+
+for name in vtium-config vtium-tools; do
+	files=$tmp/$name-trial
+	release "$name" 0.1.0-alpha.18+abc123 "$files"
+	./prepare-source --cache "$tmp/cache" --files "$files" "$tmp/$name" "$name" >/dev/null
+	tree="$tmp/$name/$name-0.1.0~alpha.18+abc123"
+	[ -f "$tree/Makefile" ] && [ -f "$tree/vendor/crate/lib.rs" ] && [ -f "$tree/debian/sources/$name-0.1.0-alpha.18+abc123-dependencies.tsv" ] &&
+		ok "$name: the tree holds the source, the crates and their list" || fail "$name: the tree" "$(find "$tree" -maxdepth 3)"
+	cmp -s "$tree/debian/check-copyright" debian/check-copyright && ok "$name: the tree holds the shared check of the licenses" ||
+		fail "$name: the shared check" "it is missing or differs"
+	head -1 "$tree/debian/changelog" | grep -F "$name (0.1.0~alpha.18+abc123-1) trixie;" >/dev/null && ok "$name: the changelog names the trial" ||
+		fail "$name: the changelog names the trial" "$(head -1 "$tree/debian/changelog")"
+	grep -Fx ' vtium (<< 0.1.0~alpha.18+),' "$tree/debian/control" >/dev/null && ! grep -F 'alpha.19' "$tree/debian/control" >/dev/null &&
+		ok "$name: a trial before alpha 19 takes over the files at the trial" || fail "$name: the line in control" "$(grep '^ vtium (' "$tree/debian/control")"
+
+	# A trial of a later version needs no other line.
+	release "$name" 0.1.0-alpha.20+abc123 "$tmp/$name-later"
+	./prepare-source --cache "$tmp/cache" --files "$tmp/$name-later" "$tmp/$name-out" "$name" >/dev/null
+	cmp -s "$tmp/$name-out/$name-0.1.0~alpha.20+abc123/debian/control" "$name/debian/control" &&
+		ok "$name: a trial after alpha 19 keeps debian/control" || fail "$name: a trial after alpha 19 keeps debian/control" "they differ"
+done
+
+files=$tmp/vtium-config-trial
+echo changed >>"$files/vtium-config-0.1.0-alpha.18+abc123-dependencies.tsv"
+refused 'a trial file that differs from its SHA256SUMS is refused' 'the copy is removed' --files "$files" "$tmp/changed" vtium-config
+release vtium-config 0.1.0-alpha.18 "$tmp/plain"
+refused 'a trial whose version could be a release is refused' "is not a trial's" --files "$tmp/plain" "$tmp/released" vtium-config
+refused 'the files of another program are refused' 'lists no vtium-tools-VERSION.tar.gz' --files "$tmp/plain" "$tmp/other" vtium-tools
+refused 'a package this repository does not build is refused' 'there is no source package vtium-fonts' "$tmp/none" vtium-fonts
+
+# The release's rows, before and after the first release.
+sed -i '/^[^#]/d' vtium-config/sources.tsv
+refused 'a package with no release is refused' 'vtium-config has no release yet' "$tmp/early" vtium-config
+printf 'vtium-config (0.1.0~alpha.19-1) trixie; urgency=medium\n' >vtium-config/debian/changelog
+release vtium-config 0.1.0-alpha.19 "$tmp/release"
+for file in vtium-config-0.1.0-alpha.19{.tar.gz,-vendor.tar.zst,-dependencies.tsv}; do
+	cp "$tmp/release/$file" "$tmp/cache/"
+	printf '%s\t%s\thttps://github.com/vtium/vtium-config/releases/download/v0.1.0-alpha.19/%s\n' \
+		"$file" "$(sha256sum <"$tmp/release/$file" | cut -c1-64)" "$file" >>vtium-config/sources.tsv
+done
+./prepare-source --cache "$tmp/cache" "$tmp/first" vtium-config >/dev/null
+diff -r vtium-config/debian "$tmp/first/vtium-config-0.1.0~alpha.19/debian" >"$tmp/diff" || true
+[ "$(cat "$tmp/diff")" = "Only in $tmp/first/vtium-config-0.1.0~alpha.19/debian: check-copyright
+Only in $tmp/first/vtium-config-0.1.0~alpha.19/debian: sources" ] && ok "a release's tree holds this repository's debian folder unchanged" ||
+	fail "a release's tree holds this repository's debian folder unchanged" "$(cat "$tmp/diff")"
+echo changed >>"$tmp/cache/vtium-config-0.1.0-alpha.19.tar.gz"
+refused 'a release file with another SHA-256 is refused' 'the copy is removed' "$tmp/bad" vtium-config
+sed -i '1s/alpha.19/alpha.20/' vtium-config/debian/changelog
+refused 'a changelog that does not follow the release is refused' "whose Debian version is 0.1.0~alpha.19-N" "$tmp/version" vtium-config
+
+if [ "$fails" = 0 ]; then
+	echo "test-prepare-source: every case passed"
+else
+	echo "test-prepare-source: $fails case(s) failed" >&2
+	exit 1
+fi

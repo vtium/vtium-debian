@@ -1,5 +1,6 @@
 #!/bin/bash
 # Exercise the approval and draft boundary with disposable keys. No network.
+# VTIUM_PACKAGE and VTIUM_SUITE choose the source package and the suite.
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 top=$PWD
@@ -22,7 +23,13 @@ if [[ -d $top/vtium ]]; then
     export GITHUB_REPOSITORY=vtium/vtium-arch
     signer=vtium/allowed_signers
 else
-    cp -R "$top/debian" "$top/sources.tsv" .
+    cp -R "$top/debian" "$top/sources.tsv" "$top/vtium-config" "$top/vtium-tools" .
+    # Stand in for the first release of the package while there is none.
+    of=${VTIUM_PACKAGE:-vtium}
+    if ! grep -qs "^$of-[0-9]" "$of/sources.tsv" sources.tsv; then
+        printf '%s-0.1.0-alpha.19.tar.gz\t%064d\thttps://github.com/vtium/%s/releases/download/v0.1.0-alpha.19/%s-0.1.0-alpha.19.tar.gz\n' \
+            "$of" 0 "$of" "$of" >>"$of/sources.tsv"
+    fi
     export GITHUB_REPOSITORY=vtium/vtium-debian
     signer=ci/allowed_signers
 fi
@@ -34,6 +41,13 @@ cat >ci/test-native <<'DRIVER'
 [[ $7 == ${VTIUM_SUITE:-trixie} ]] || exit 1
 cp -R result "$6"
 DRIVER
+# The same for the installation tests of vtium-config and vtium-tools.
+cat >ci/test-suite <<'SUITE'
+#!/bin/bash
+[[ $# == 2 && $2 == ${VTIUM_SUITE:-trixie} && -f $1/other_1_all.deb && ! -e $1/${VTIUM_PACKAGE}_old_amd64.deb ]] || exit 1
+if [[ -f other-bytes ]]; then sed -i "/ ${VTIUM_PACKAGE}_/s/^......../00000000/" "$1/../suite/SHA256SUMS"; fi
+cat suite-log
+SUITE
 git init -qb main
 git config gpg.format ssh
 git config user.signingkey "$tmp/key"
@@ -64,6 +78,12 @@ case "$*" in
             echo 'Missing official fingerprint link in draft notes' >&2
             exit 1
         }
+        says=no
+        [[ $2 != *'an upgrade of vtium alone removes these commands'* ]] || says=yes
+        [[ $says == "$([[ ${VTIUM_PACKAGE:-vtium} == vtium ]] && echo yes || echo no)" ]] || {
+            echo 'Only the notes of vtium say which commands left the package' >&2
+            exit 1
+        }
         echo "create" >>"$FIXTURE/writes"
         cp "$FIXTURE/expected.json" "$FIXTURE/releases.json" ;;
     *) echo "unexpected gh request: $*" >&2; exit 1 ;;
@@ -77,11 +97,16 @@ case "${VTIUM_SUITE:-trixie}" in
     noble) [[ $target == ubuntu-noble-amd64 && $version == *~ubuntu24.04 && $image_pin == ci/native/noble.sha256 ]] ;;
     resolute) [[ $target == ubuntu-resolute-amd64 && $version == *~ubuntu26.04 && $image_pin == ci/native/resolute.sha256 ]] ;;
 esac
-[[ $tag == "$target-$upstream-"* && $tag != *~* && ${files[*]} != *~* ]]
+[[ $tag != *~* && ${files[*]} != *~* ]]
+if [[ $package == vtium ]]; then
+    [[ $tag == "$target-$upstream-"* ]]
+else
+    [[ $tag == "$target-$package-$upstream-"* ]]
+fi
 mkdir -p "$pairdir" candidate result/new result/old result/{clean/{install,login},upgrade/{old,live,login,remove,getty}}
 for pkg in "${native_files[@]}"; do printf '%s\n' "$pkg" >"$pairdir/$pkg"; done
 (cd "$pairdir"; sha256sum "${native_files[@]}") >"$checksums"
-cp "$pairdir"/"${native_files[0]}" "$pairdir"/"${native_files[1]}" result/new/
+cp "${native_files[@]/#/$pairdir/}" result/new/
 LC_ALL=C sort "$checksums" >result/new/SHA256SUMS
 run=0123456789abcdef0123456789abcdef
 echo "$run" >result/passed
@@ -110,18 +135,36 @@ ci/delivery download 123 approved
 if [[ $suite == noble ]]; then other=trixie; else other=noble; fi
 reject env VTIUM_SUITE="$other" ci/delivery download 123 wrong-suite
 reject env VTIUM_SUITE=unknown ci/delivery tag
-cp result/passed saved
-echo stale >result/passed
-reject ci/delivery review 123 clone image old previous test-1
-mv saved result/passed
-cp result/run saved
-echo wrong >>result/run
-reject ci/delivery review 123 clone image old previous test-2
-mv saved result/run
-mv result/clean/login/events.log saved
-reject ci/delivery review 123 clone image old previous test-3
-mv saved result/clean/login/events.log
-ci/delivery review 123 clone image old previous test-4
+if [[ $package != vtium ]]; then
+    # The installation tests ran on these bytes, and passed on this suite.
+    mkdir others
+    echo other >others/other_1_all.deb
+    echo old >"others/${package}_old_amd64.deb"
+    echo "test-suite: every check passed on another suite." >suite-log
+    reject ci/delivery review 123 others test-1
+    echo "test-suite: every check passed on $suite." >suite-log
+    reject ci/delivery review 123 clone image old previous test-2
+    # The receipt names the packages that the tests installed, so a list with
+    # other bytes stops it.
+    touch other-bytes
+    reject ci/delivery review 123 others test-3
+    grep -F "ci/test-suite did not install ${native_files[0]}" test-output
+    rm other-bytes
+    ci/delivery review 123 others test-4
+else
+    cp result/passed saved
+    echo stale >result/passed
+    reject ci/delivery review 123 clone image old previous test-1
+    mv saved result/passed
+    cp result/run saved
+    echo wrong >>result/run
+    reject ci/delivery review 123 clone image old previous test-2
+    mv saved result/run
+    mv result/clean/login/events.log saved
+    reject ci/delivery review 123 clone image old previous test-3
+    mv saved result/clean/login/events.log
+    ci/delivery review 123 clone image old previous test-4
+fi
 mv test-4/review review
 reject ci/delivery approve review
 for f in "${sign[@]}"; do gpg --batch --detach-sign "review/$f"; done
@@ -130,7 +173,13 @@ echo wrong >"review/${sign[0]}.sig"
 reject ci/delivery approve review
 mv copy "review/${sign[0]}.sig"
 cp review/delivery.json receipt-original
-for change in '.build.recipe="stale"' '.guest.driver="stale"' '.guest.logs="wrong"' '.guest.id="wrong"' '.build.packages[0].sha256="wrong"'; do
+changes=('.build.recipe="stale"' '.build.packages[0].sha256="wrong"')
+if [[ $package == vtium ]]; then
+    changes+=('.guest.driver="stale"' '.guest.logs="wrong"' '.guest.id="wrong"')
+else
+    changes+=('.suite.log="wrong"' '.suite.debs="wrong"' 'del(.suite)')
+fi
+for change in "${changes[@]}"; do
     jq "$change" receipt-original >review/delivery.json
     reject ci/delivery approve review
 done
@@ -141,7 +190,7 @@ ssh-keygen -q -t ed25519 -N '' -f "$tmp/other-signer"
 git -c user.signingkey="$tmp/other-signer" tag -s -F message "$tag"
 reject ci/delivery assemble unapproved
 git tag -d "$tag"
-jq -cS '.delivery.guest.images="stale"' message >bad-message
+jq -cS '(.delivery | if .guest then .guest.images else .suite.log end)="stale"' message >bad-message
 git tag -s -F bad-message "$tag"
 reject ci/delivery assemble wrong-images
 git tag -d "$tag"

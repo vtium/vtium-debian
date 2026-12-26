@@ -4,7 +4,13 @@
 # build workflow, .github/workflows/build.yml, runs it, and so can anyone
 # with docker that runs without sudo.
 #
-#   ci/build-deb OUT [trixie|noble|resolute]
+#   ci/build-deb [--files DIR] OUT [trixie|noble|resolute [PACKAGE [CONSOLE]]]
+#
+# PACKAGE is the source package: vtium, which is the default, vtium-config or
+# vtium-tools (ci/package). CONSOLE is the debs folder of a build of vtium for
+# the same suite. vtium-config depends on vtium, so its installation needs
+# one. --files DIR builds a trial from files that are not a release's
+# (prepare-source).
 #
 # The steps, each of which stops the run when it fails:
 #
@@ -20,8 +26,8 @@
 #   4. lintian checks the .changes file and every package. An error fails
 #      the run; debian/*.lintian-overrides say why each override stands.
 #   5. A fresh runtime container installs the packages with apt, as a
-#      user's apt install ./vtium_*.deb does, runs vtium --version and
-#      vtium check-config, then removes and purges vtium. The container is
+#      user's apt install ./vtium_*.deb does, runs ci/check-runtime, then
+#      removes and purges them. The container is
 #      not booted with systemd, so the install's vtium console refuses to
 #      claim a VT, and the install must succeed all the same.
 #
@@ -33,9 +39,22 @@ die() {
 	printf 'build-deb: %s\n' "$*" >&2
 	exit 1
 }
-[[ $# = 1 || $# = 2 ]] || die "usage: ci/build-deb OUT [trixie|noble|resolute]"
+lay=()
+if [[ ${1-} = --files && $# -ge 2 ]]; then
+	lay=(--files "$2")
+	shift 2
+fi
+[[ $# -ge 1 && $# -le 4 ]] || die "usage: ci/build-deb [--files DIR] OUT [trixie|noble|resolute [PACKAGE [CONSOLE]]]"
 top=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 read -r suite base suffix < <("$top/ci/suite" "${2:-trixie}")
+package=${3:-vtium}
+read -r folder binaries < <("$top/ci/package" "$package") || die "there is no source package $package"
+console=()
+if [ $# = 4 ]; then
+	console=(-v "$(realpath -e "$4"):/console:ro")
+elif [ "$package" = vtium-config ]; then
+	die "vtium-config depends on vtium, so name the debs folder of a build of vtium"
+fi
 jobs=${CARGO_BUILD_JOBS:-8}
 [[ $jobs =~ ^[1-9][0-9]*$ ]] || die 'expected a positive CARGO_BUILD_JOBS'
 mkdir -p "$1"
@@ -46,13 +65,13 @@ group() { [ -z "${GITHUB_ACTIONS-}" ] || echo "::group::$*"; echo "build-deb: $*
 endgroup() { [ -z "${GITHUB_ACTIONS-}" ] || echo "::endgroup::"; }
 
 group "lay out the build tree"
-"$top/prepare-source" --cache "${VTIUM_DEBIAN_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/vtium-debian/sources}" "$out/src"
-tree=$(find "$out/src" -mindepth 1 -maxdepth 1 -type d -name 'vtium-*')
+"$top/prepare-source" --cache "${VTIUM_DEBIAN_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/vtium-debian/sources}" "${lay[@]}" "$out/src" "$package"
+tree=$(find "$out/src" -mindepth 1 -maxdepth 1 -type d -name "$package-*")
 endgroup
 
 group "build the build image"
 recipe=$top/ci/Dockerfile
-context=$top/debian
+context=$top/$folder/debian
 args=()
 if [[ $suite != trixie ]]; then
     recipe=$top/ci/ubuntu.Dockerfile
@@ -78,7 +97,7 @@ docker run --rm --network none -e "CARGO_BUILD_JOBS=$jobs" -e "DEB_BUILD_OPTIONS
 endgroup
 
 group "lintian"
-changes=$(cd "$out/src" && ls vtium_*.changes)
+changes=$(cd "$out/src" && ls "$package"_*.changes)
 docker run --rm --network none -v "$out/src:/build:ro" -w /build "$image" \
 	lintian --fail-on error --info --display-level '>=info' --show-overrides "$changes"
 endgroup
@@ -89,23 +108,43 @@ cp "$out"/src/*.deb "$out/debs/"
 (cd "$out/debs" && sha256sum -- *.deb) > "$out/SHA256SUMS"
 
 group "install the packages in a fresh $suite container"
-docker run --rm -v "$out/debs:/debs:ro" -v "$top/ci/check-runtime:/check-runtime:ro" "$base" bash -euc '
+docker run --rm -v "$out/debs:/debs:ro" "${console[@]}" -v "$top/ci/check-runtime:/check-runtime:ro" \
+	-e "package=$package" -e "binaries=$binaries" "$base" bash -euc '
 	export DEBIAN_FRONTEND=noninteractive
 	apt-get update -q --error-on=any
 	cd /debs
-	apt-get install -y --no-install-recommends ./vtium-terminfo_*.deb ./vtium_*_*.deb
-	/check-runtime
-	echo "--- apt-get remove vtium"
-	apt-get remove -y vtium
-	echo "--- apt-get purge vtium vtium-terminfo"
-	apt-get purge -y vtium vtium-terminfo
-	test ! -e /usr/bin/vtium
-	test ! -e /usr/bin/vtium-font-helper
-	test ! -e /etc/pam.d/vtium
-	test ! -e /var/lib/vtium-debian/removed
-	for pkg in vtium vtium-terminfo; do
-		if dpkg-query -W "$pkg" 2>/dev/null; then exit 1; fi
+	files=() names=()
+	for pkg in $binaries; do
+		names+=("${pkg%:*}")
+		files+=(./"${pkg%:*}"_*.deb)
 	done
+	if [ -d /console ]; then files+=(/console/*.deb); fi
+	apt-get install -y --no-install-recommends "${files[@]}"
+	/check-runtime "$package"
+	echo "--- apt-get remove $package"
+	apt-get remove -y "$package"
+	# A package with no configuration files is gone after the removal. dpkg
+	# still knows the name when another package recommends it.
+	there() {
+		case $(dpkg-query -W -f "\${db:Status-Status}" "$1" 2>/dev/null) in
+		"" | not-installed) return 1 ;;
+		esac
+	}
+	for pkg in "${names[@]}"; do
+		if there "$pkg"; then
+			echo "--- apt-get purge $pkg"
+			apt-get purge -y "$pkg"
+		fi
+	done
+	for pkg in "${names[@]}"; do
+		if there "$pkg"; then exit 1; fi
+		test ! -e "/usr/bin/$pkg"
+	done
+	case $package in
+	vtium) gone="/usr/bin/vtium-font-helper /etc/pam.d/vtium /var/lib/vtium-debian/removed" ;;
+	*) gone="/usr/bin/vtcfg /usr/bin/vt /usr/bin/vtium-clipboard /usr/bin/vticlip" ;;
+	esac
+	for path in $gone; do test ! -e "$path"; done
 '
 endgroup
 ls -l "$out/debs"

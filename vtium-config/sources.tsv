@@ -1,0 +1,8 @@
+# The files the package builds from, in the form of ../sources.tsv: the
+# file's name, its SHA-256 and the address it is downloaded from.
+#
+# The rows go at the end, one for each of three files of a vtium-config
+# release: its source, its vendor archive, and the manifest of the crates in
+# it. ./bump-release vtium-config writes them, and moves them to each new
+# release. Before the first release there are no rows, and prepare-source and
+# ci/build-deb build only trials (README.md, Try files before a release).

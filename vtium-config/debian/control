@@ -1,0 +1,42 @@
+Source: vtium-config
+Section: utils
+Priority: optional
+Maintainer: Aaron Bockelie <aaronsb@gmail.com>
+Rules-Requires-Root: no
+# vtium-config needs Rust 1.88 or later, as vtium does. A build on Debian 13
+# takes rustc and cargo from trixie-backports (README.md). Python writes the
+# copyright notices of the crates.
+Build-Depends:
+ debhelper-compat (= 13),
+ cargo (>= 1.88),
+ rustc (>= 1.88),
+ python3 (>= 3.11),
+ pkgconf,
+ libudev-dev,
+ libxkbcommon-dev,
+Standards-Version: 4.7.2
+Homepage: https://github.com/vtium/vtium-config
+Vcs-Browser: https://github.com/vtium/vtium-debian
+Vcs-Git: https://github.com/vtium/vtium-debian.git
+
+Package: vtium-config
+Architecture: amd64
+# vtium-config starts vtium's font helper, /usr/bin/vtium-font-helper, for its
+# previews, and /usr/bin/vtium to check a configuration. The versions need not
+# match, because the two programs are released at different times.
+Depends:
+ vtium (>= 0.1.0~alpha.19),
+ ${misc:Depends},
+ ${shlibs:Depends},
+# Up to 0.1.0~alpha.18, the package vtium held these files.
+Breaks:
+ vtium (<< 0.1.0~alpha.19),
+Replaces:
+ vtium (<< 0.1.0~alpha.19),
+Description: configuration tool for the vtium console
+ vtium-config sets up vtium, a terminal emulator for the Linux console. You
+ can choose fonts, colors and effects, place terminals on displays, and check
+ a change before it is installed, in a full-screen editor or with commands.
+ .
+ It runs as "vtium config", "vtium-config" or "vtcfg". vtium itself runs
+ without it, from an /etc/vtium/vtium.conf that you write by hand.

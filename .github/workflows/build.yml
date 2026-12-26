@@ -45,17 +45,30 @@ jobs:
           VTIUM_DEBIAN_CACHE: ${{ runner.temp }}/sources
         run: ci/build-deb "$RUNNER_TEMP/out"
 
+      - name: Build, lint and install vtium-config and vtium-tools
+        env:
+          VTIUM_DEBIAN_CACHE: ${{ runner.temp }}/sources
+        run: |
+          ci/build-deb "$RUNNER_TEMP/config" trixie vtium-config "$RUNNER_TEMP/out/debs"
+          ci/build-deb "$RUNNER_TEMP/tools" trixie vtium-tools
+
       - name: Check a signed APT repository with an ephemeral test key
-        run: ci/test-apt "$RUNNER_TEMP/out"
+        run: ci/test-apt "$RUNNER_TEMP/out" trixie vtium-config "$RUNNER_TEMP/config" vtium-tools "$RUNNER_TEMP/tools"
+
+      - name: Install and upgrade the three together
+        run: |
+          mkdir "$RUNNER_TEMP/debs"
+          cp "$RUNNER_TEMP"/{out,config,tools}/debs/*.deb "$RUNNER_TEMP/debs/"
+          ci/test-suite "$RUNNER_TEMP/debs"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: debs
-          path: ${{ runner.temp }}/out/debs/
+          path: ${{ runner.temp }}/debs/
           if-no-files-found: error
 
   # The checks that read the repository rather than build it: the tests of
-  # bump-release, and shellcheck over every script.
+  # the scripts, and shellcheck over every script.
   check:
     runs-on: ubuntu-24.04
     container:
@@ -65,7 +78,7 @@ jobs:
         run: |
           apt-get update -q
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
-            ca-certificates git jq dpkg-dev shellcheck
+            ca-certificates git jq dpkg-dev shellcheck zstd openssh-client
 
       # test-bump-release clones the repository, so the checkout carries
       # the whole history.
@@ -93,6 +106,14 @@ jobs:
           shellcheck bump-release test-bump-release ci/open-bump test-open-bump test-seat-split prepare-source ci/build-deb ci/check-runtime ci/test-apt ci/stage-apt ci/prepare-apt \
             debian/vtium.postinst debian/vtium.prerm debian/vtium.postrm
           shellcheck -s sh debian/cache-pinned
+          shellcheck ci/package ci/test-suite test-prepare-source test-build-candidate
+
+      - name: test-prepare-source
+        run: su checker -c ./test-prepare-source
+
+      # It needs ssh-keygen, from openssh-client, for the signed tags.
+      - name: test-build-candidate
+        run: su checker -c ./test-build-candidate
 
   # One check whose name stays the same as jobs come and go, so that main's
   # branch rule can require it: gate passes only when the packages built and
@@ -115,4 +136,6 @@ jobs:
         run: |
           shellcheck -x ci/target ci/delivery ci/build-candidate ci/publish-release test-delivery
           ./test-prepare-download
-          for suite in trixie noble resolute; do VTIUM_SUITE=$suite ./test-delivery; done
+          for package in vtium vtium-config vtium-tools; do
+            for suite in trixie noble resolute; do VTIUM_PACKAGE=$package VTIUM_SUITE=$suite ./test-delivery; done
+          done

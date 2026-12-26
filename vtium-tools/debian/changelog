@@ -1,0 +1,6 @@
+vtium-tools (0.1.0~alpha.19-1) trixie; urgency=medium
+
+  * First package of vtium-tools. Its vtium-clipboard and vticlip were in the
+    package vtium until 0.1.0~alpha.18.
+
+ -- Aaron Bockelie <aaronsb@gmail.com>  Fri, 25 Dec 2026 12:00:00 -0600
