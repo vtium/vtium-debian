@@ -1,0 +1,280 @@
+#!/bin/bash
+# Tests ci/open-bump in a scratch repository, with a stand-in for gh that
+# keeps its branches in a second scratch repository. It changes nothing here
+# and asks GitHub nothing.
+#
+#   ./test-open-bump
+#
+# Needs bash, git and jq.
+
+# Each case reads "CONDITION && ok || fail": ok only prints, so fail runs
+# exactly when CONDITION fails. $ in the single quotes is jq's.
+# shellcheck disable=SC2015,SC2016
+set -euo pipefail
+
+here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com
+export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com
+
+fails=0
+ok() { echo "ok   $1"; }
+fail() {
+	echo "FAIL $1: $2"
+	fails=$((fails + 1))
+}
+
+# The stand-in for gh. It answers the calls open-bump makes from the bare
+# repository $FAKE/hub.git, and logs each one in $FAKE/calls. Like GitHub, it
+# refuses a commit on a branch that is not at expectedHeadOid, and moves
+# either every ref of an updateRefs or none. Like createCommitOnBranch, it
+# learns no file mode, so every file it commits is a regular one.
+# $FAKE/hook, when it exists, runs before the call it names.
+mkdir "$tmp/bin"
+cat >"$tmp/bin/gh" <<'GH'
+#!/bin/bash
+set -euo pipefail
+shift # api
+method=GET path='' jq=. input='' fields='{}' key=''
+[ "$1" != graphql ] || { path=graphql; shift; }
+while [ $# -gt 0 ]; do
+	case $1 in
+	--paginate) ;;
+	--jq) jq=$2; shift ;;
+	--input) input=$(cat); shift ;;
+	-X) method=$2; shift ;;
+	-f)
+		fields=$(jq --arg k "${2%%=*}" --arg v "${2#*=}" '.[$k] = $v' <<<"$fields")
+		[ "$method" != GET ] || method=POST
+		shift ;;
+	*) path=$1 ;;
+	esac
+	shift
+done
+hub() { git -C "$FAKE/hub.git" "$@"; }
+refuse() { echo '{"message":"refused"}'; echo "gh: $*" >&2; exit 1; }
+[ "$path" != graphql ] || case ${input:-$fields} in
+*createCommitOnBranch*) key=commit ;;
+*updateRefs*) key=refs ;;
+*) key=query ;;
+esac
+call="${key:-$method $path}"
+echo "$call" >>"$FAKE/calls"
+[ ! -x "$FAKE/hook" ] || "$FAKE/hook" "$call"
+
+case $call in
+query)
+	ref=$(jq -r .ref <<<"$fields")
+	oid=$(hub rev-parse -q --verify "$ref" || true)
+	jq -n --arg oid "$oid" '{data: {repository: {id: "R_1",
+		ref: (if $oid == "" then null else {target: {oid: $oid}} end)}}}' ;;
+refs)
+	jq -r '.variables | select(.id == "R_1") | .refs[] | [.name, .afterOid, .beforeOid // ""] | @tsv' <<<"$input" |
+		while IFS=$'\t' read -r name after before; do echo "update $name $after${before:+ $before}"; done |
+		hub update-ref --stdin || refuse "a ref is not where beforeOid says"
+	echo '{"data":{"updateRefs":{}}}' ;;
+commit)
+	in=$(jq .variables.input <<<"$input")
+	ref=refs/heads/$(jq -r .branch.branchName <<<"$in")
+	parent=$(jq -r .expectedHeadOid <<<"$in")
+	[ "$(hub rev-parse "$ref")" = "$parent" ] || refuse "expected branch to point to $parent"
+	export GIT_INDEX_FILE=$FAKE/index
+	hub read-tree "$parent"
+	while IFS= read -r f; do
+		hub cat-file -e "$parent:$f" || refuse "no file $f to delete"
+		printf '0 %040d\t%s\0' 0 "$f" | hub update-index -z --index-info
+	done < <(jq -r '.fileChanges.deletions[].path' <<<"$in")
+	while IFS=$'\t' read -r f contents; do
+		blob=$( { printf %s "$contents" | base64 -d; [ ! -e "$FAKE/garble" ] || echo garbled; } | hub hash-object -w --stdin)
+		hub update-index --add --cacheinfo "100644,$blob,$f"
+	done < <(jq -r '.fileChanges.additions[] | [.path, .contents] | @tsv' <<<"$in")
+	commit=$(jq -r .message.headline <<<"$in" | GIT_COMMITTER_NAME=GitHub GIT_COMMITTER_EMAIL=noreply@github.com \
+		hub commit-tree "$(hub write-tree)" -p "$parent")
+	hub update-ref "$ref" "$commit"
+	jq -n --arg oid "$commit" '{data: {createCommitOnBranch: {commit: {oid: $oid}}}}' ;;
+"GET repos/o/r/git/commits/"*)
+	jq -n --arg tree "$(hub rev-parse "${path##*/}^{tree}")" --slurpfile v "$FAKE/verification" '{tree: {sha: $tree}, verification: $v[0]}' ;;
+"GET repos/o/r/pulls?state=open&head=o:bump/x&base=main") cat "$FAKE/open" ;;
+"GET repos/o/r/pulls/"*"/commits?per_page=100") cat "$FAKE/commits" ;;
+"POST repos/o/r/pulls") jq . <<<"$fields" >"$FAKE/created"; echo '{"number":7}' ;;
+"PATCH repos/o/r/pulls/"*) jq . <<<"$fields" >"$FAKE/patched"; echo '{}' ;;
+*) refuse "no stand-in for $call" ;;
+esac >"$FAKE/answer"
+jq -r "$jq" "$FAKE/answer"
+GH
+chmod +x "$tmp/bin/gh"
+export PATH="$tmp/bin:$PATH"
+export GITHUB_REPOSITORY=o/r GITHUB_REF_NAME=main BRANCH=bump/x
+export MESSAGE='bump: build v2, in place of v1' TITLE='vtium v2'
+export BODY=$'Line one, with `code` and "quotes".\n\nLine two.\n'
+
+# setup: a fresh working tree on main and a fresh stand-in, with a change of
+# every kind that open-bump carries.
+setup() {
+	rm -rf -- "$tmp/work" "$tmp/fake"
+	mkdir "$tmp/fake"
+	export FAKE=$tmp/fake
+	git init -q -b main "$tmp/work"
+	cd "$tmp/work"
+	printf 'one\n' >file
+	printf 'two\n' >gone
+	printf '#!/bin/sh\n' >tool
+	chmod +x tool
+	git add -A
+	git commit -q -m base
+	git clone -q --bare . "$FAKE/hub.git"
+	base=$(git rev-parse HEAD)
+	echo '{"verified": true, "reason": "valid"}' >"$FAKE/verification"
+	echo '[]' >"$FAKE/open"
+	printf 'one, with a last line that has no newline' >file
+	mkdir 'a dir'
+	printf '\0\377binary\n' >'a dir/né w'
+	: >empty
+	rm gone
+}
+hub() { git -C "$FAKE/hub.git" "$@"; }
+at() { hub rev-parse -q --verify "refs/heads/$1" || echo none; }
+# old_bump: BRANCH holds the watcher's commit for an earlier release.
+old_bump() {
+	old=$(hub commit-tree "$base^{tree}" -p "$base" -m 'bump: build v1')
+	hub update-ref refs/heads/bump/x "$old"
+}
+run() { out=$("$here/ci/open-bump" "$@" 2>"$tmp/err") && rc=0 || rc=$?; }
+# refused NAME TEXT [WHERE]: the run failed with TEXT, BRANCH is still at
+# WHERE, no signing branch is left, and no pull request changed.
+refused() {
+	if [ "$rc" = 0 ]; then
+		fail "$1" "open-bump passed"
+	elif ! grep -qF -- "$2" "$tmp/err"; then
+		fail "$1" "$(cat "$tmp/err")"
+	elif [ "$(at bump/x)" != "${3-none}" ]; then
+		fail "$1" "bump/x moved to $(at bump/x)"
+	elif [ "$(at bump/x-signing)" != none ]; then
+		fail "$1" "bump/x-signing is left behind"
+	elif [ -e "$FAKE/created" ] || [ -e "$FAKE/patched" ]; then
+		fail "$1" "a pull request changed"
+	else
+		ok "$1"
+	fi
+}
+
+# The first bump: a new branch and a new pull request.
+setup
+run
+[ "$rc" = 0 ] && [ "$out" = pull-request-number=7 ] && ok "a new pull request" || fail "a new pull request" "$out $(cat "$tmp/err")"
+[ "$(hub rev-parse "bump/x^{tree}")" = "$(git write-tree)" ] && [ "$(hub ls-tree --name-only bump/x | tr '\n' ' ')" = 'a dir empty file tool ' ] &&
+	ok "the commit holds the working tree byte for byte, a deleted file included" || fail "the tree" "$(hub ls-tree -r bump/x)"
+[ "$(hub log -1 --format='%P %s' bump/x)" = "$base $MESSAGE" ] && ok "one commit on the base, with the message" ||
+	fail "the commit" "$(hub log -1 --format='%P %s' bump/x)"
+[ "$(at bump/x-signing)" = none ] && ok "no signing branch is left" || fail "no signing branch is left" "$(at bump/x-signing)"
+jq -e --arg body "${BODY%$'\n'}" '. == {title: env.TITLE, body: $body, head: "bump/x", base: "main"}' "$FAKE/created" >/dev/null &&
+	ok "the pull request's title and text" || fail "the pull request's title and text" "$(cat "$FAKE/created")"
+
+# A newer release while the last bump is open: the branch starts from the
+# base again, and the open pull request gets the new title and text. A
+# signing branch that an earlier run left behind does not matter.
+setup
+old_bump
+hub update-ref refs/heads/bump/x-signing "$old"
+echo '[{"number":5}]' >"$FAKE/open"
+run
+[ "$rc" = 0 ] && [ "$out" = pull-request-number=5 ] && [ ! -e "$FAKE/created" ] &&
+	jq -e --arg body "${BODY%$'\n'}" '. == {title: env.TITLE, body: $body}' "$FAKE/patched" >/dev/null &&
+	ok "the open pull request is updated" || fail "the open pull request is updated" "$out $(cat "$tmp/err")"
+[ "$(hub log -1 --format='%P %s' bump/x)" = "$base $MESSAGE" ] && [ "$(at bump/x-signing)" = none ] &&
+	ok "its branch starts from the base again" || fail "its branch starts from the base again" "$(hub log --oneline bump/x)"
+
+# hook CALL COMMAND: the stand-in runs COMMAND before CALL.
+hook() {
+	printf '#!/bin/bash\n[ "$1" != %q ] || git -C "$FAKE/hub.git" %s\n' "$1" "$2" >"$FAKE/hook"
+	chmod +x "$FAKE/hook"
+}
+setup
+old_bump
+hook commit "update-ref refs/heads/bump/x-signing $old"
+run
+refused "a moved head under the commit is refused" "did not make the commit" "$old"
+
+setup
+old_bump
+person=$(hub commit-tree "$base^{tree}" -p "$old" -m "a person's commit")
+printf '#!/bin/bash\n[[ $1 != *git/commits/* ]] || git -C "$FAKE/hub.git" update-ref refs/heads/bump/x %s\n' "$person" >"$FAKE/hook"
+chmod +x "$FAKE/hook"
+run
+refused "a commit pushed onto the bump branch meanwhile stays" "did not move bump/x" "$person"
+
+setup
+old_bump
+echo '{"verified": false, "reason": "unsigned"}' >"$FAKE/verification"
+run
+refused "an unverified commit is refused" "verified: unsigned" "$old"
+
+setup
+touch "$FAKE/garble"
+run
+refused "a commit that holds other bytes is refused" "and the working tree is"
+
+# What the API cannot carry is refused before anything is written.
+unwritten() {
+	[ ! -e "$FAKE/calls" ] || fail "$1" "it called GitHub: $(tr '\n' ' ' <"$FAKE/calls")"
+}
+setup
+echo 'exit 0' >>tool
+run
+refused "a changed executable is refused" "tool goes from mode 100755 to 100755"
+unwritten "a changed executable is refused"
+setup
+chmod +x file
+run
+refused "a new executable bit is refused" "file goes from mode 100644 to 100755"
+setup
+chmod -x tool
+run
+refused "a removed executable bit is refused" "tool goes from mode 100755 to 100644"
+setup
+ln -s file link
+run
+refused "a symlink is refused" "link goes from mode 000000 to 120000"
+setup
+git reset -q --hard
+git clean -qfd
+run
+refused "no change is refused" "nothing to commit"
+
+# A deleted executable needs no mode, so the API carries it.
+setup
+rm tool
+run
+[ "$rc" = 0 ] && [ "$(hub rev-parse "bump/x^{tree}")" = "$(git write-tree)" ] && ok "a deleted executable" || fail "a deleted executable" "$(cat "$tmp/err")"
+
+# Which commits of an open bump pull request the watcher did not write.
+commit_json() { # SHA MESSAGE COMMITTER VERIFIED
+	jq -n --arg sha "$1" --arg m "$2" --arg c "$3" --argjson v "$4" \
+		'{sha: $sha, commit: {message: $m, committer: {email: $c}, verification: {verified: $v}}}'
+}
+watcher=$(commit_json 1111111aaaa "$MESSAGE" noreply@github.com true)
+foreign() { # NAME WANT COMMIT...
+	local name=$1 want=$2
+	shift 2
+	jq -s . <<<"$*" >"$FAKE/commits"
+	run foreign 5 'bump: build '
+	[ "$rc" = 0 ] && [ "$out" = "$want" ] && ok "$name" || fail "$name" "'$out' $(cat "$tmp/err")"
+}
+foreign "the watcher's own commit is not foreign" "" "$watcher"
+foreign "a person's commits are foreign" "2222222 3333333" "$watcher" \
+	"$(commit_json 2222222aaaa "fix: a recipe" test@example.com true)" \
+	"$(commit_json 3333333aaaa "Update PKGBUILD" noreply@github.com true)"
+foreign "the watcher's commit that a person amended is foreign" 4444444 "$(commit_json 4444444aaaa "$MESSAGE" test@example.com true)"
+foreign "an unverified commit is foreign" 5555555 "$(commit_json 5555555aaaa "$MESSAGE" noreply@github.com false)"
+rm "$FAKE/commits"
+run foreign 5 'bump: build '
+[ "$rc" != 0 ] && ok "a failed list of commits stops the watcher" || fail "a failed list of commits stops the watcher" "'$out'"
+
+if [ "$fails" = 0 ]; then
+	echo "test-open-bump: every case passed"
+else
+	echo "test-open-bump: $fails case(s) failed" >&2
+	exit 1
+fi
