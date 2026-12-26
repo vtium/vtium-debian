@@ -95,12 +95,15 @@ jobs:
       - name: test-bump-release
         run: su checker -c ./test-bump-release
 
+      - name: test-open-bump
+        run: su checker -c ./test-open-bump
+
       - name: Report running consoles and remaining links
         run: su checker -c ./test-seat-split
 
       - name: shellcheck
         run: |
-          shellcheck bump-release test-bump-release test-seat-split prepare-source ci/build-deb ci/check-runtime ci/test-apt ci/stage-apt ci/prepare-apt \
+          shellcheck bump-release test-bump-release ci/open-bump test-open-bump test-seat-split prepare-source ci/build-deb ci/check-runtime ci/test-apt ci/stage-apt ci/prepare-apt \
             debian/vtium.postinst debian/vtium.prerm debian/vtium.postrm
           shellcheck -s sh debian/cache-pinned
           shellcheck ci/package ci/test-suite test-prepare-source test-build-candidate

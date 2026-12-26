@@ -1,0 +1,155 @@
+#!/bin/bash
+# Commits what bump-release changed and opens the bump pull request, or
+# moves the open one to the new commit. GitHub makes and signs the commit,
+# so the commit shows as verified and no signing key is needed here.
+#
+#   ci/open-bump                       commit, then open or update the pull
+#                                      request; prints pull-request-number=N
+#   ci/open-bump foreign PR SUBJECT    print the short hash of each commit on
+#                                      the pull request PR that the watcher
+#                                      did not write
+#
+# A git push from a workflow carries an unsigned commit. GraphQL's
+# createCommitOnBranch makes the commit on GitHub's side instead, and GitHub
+# signs it. The author is the owner of GH_TOKEN and the committer is GitHub.
+# https://docs.github.com/en/graphql/reference/mutations#createcommitonbranch
+#
+# That mutation only appends to a branch, and the bump branch starts from
+# the base again for each release. So the commit is made on a branch of its
+# own, BRANCH-signing. open-bump then reads the commit back, and moves BRANCH
+# to it only when its tree is the one git makes from the working tree and
+# GitHub says its signature is verified. BRANCH moves in one step, and only
+# if nobody pushed to it in the meantime. A failed run leaves BRANCH and its
+# pull request as they were.
+#
+# The mutation takes a path and its bytes, and no file mode. open-bump
+# therefore refuses a change to an executable file or a symlink, and any
+# change of mode. It carries new, changed, and deleted regular files.
+#
+# `foreign` takes a commit for the watcher's when GitHub committed it with a
+# verified signature and its message starts with SUBJECT.
+#
+# Environment:
+#   GH_TOKEN           a token that may write Contents and Pull requests. A
+#                      push by the workflow's own GITHUB_TOKEN would leave
+#                      the build waiting for a person to approve it.
+#   GITHUB_REPOSITORY  the repository, as OWNER/NAME
+#   GITHUB_REF_NAME    the pull request's base, the branch checked out here
+#   BRANCH             the pull request's branch
+#   MESSAGE            the commit message, one line
+#   TITLE, BODY        the pull request's title and text
+#
+# Needs bash, git, gh and jq.
+
+# $ in the GraphQL queries and jq programs is theirs, not the shell's.
+# shellcheck disable=SC2016
+set -euo pipefail
+
+die() {
+	printf '::error::open-bump: %s\n' "$*" >&2
+	exit 1
+}
+
+repo=${GITHUB_REPOSITORY:?}
+
+if [ "${1-}" = foreign ]; then
+	[ $# = 3 ] || die "usage: open-bump foreign PR SUBJECT"
+	foreign=$(SUBJECT=$3 gh api --paginate "repos/$repo/pulls/$2/commits?per_page=100" --jq \
+		'.[] | select((.commit.message | startswith(env.SUBJECT))
+		              and .commit.committer.email == "noreply@github.com"
+		              and .commit.verification.verified | not) | .sha[0:7]') ||
+		die "GitHub did not list the commits of #$2"
+	echo "${foreign//$'\n'/ }"
+	exit 0
+fi
+[ $# = 0 ] || die "usage: open-bump, or open-bump foreign PR SUBJECT"
+
+base=${GITHUB_REF_NAME:?}
+branch=${BRANCH:?}
+signing=$branch-signing
+zero=0000000000000000000000000000000000000000
+cd "$(git rev-parse --show-toplevel)"
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+
+# The change, as the mutation's additions and deletions. The bytes come from
+# git's index, so they are the ones a git commit would hold.
+git add -A
+parent=$(git rev-parse HEAD)
+tree=$(git write-tree)
+git diff --cached --raw -z --no-renames --no-abbrev HEAD >"$tmp/raw"
+[ -s "$tmp/raw" ] || die "nothing here differs from $parent, so there is nothing to commit"
+: >"$tmp/additions"
+: >"$tmp/deletions"
+while IFS= read -r -d '' meta && IFS= read -r -d '' path; do
+	read -r old new _ blob status <<<"${meta#:}"
+	if [ "$status" = D ]; then
+		jq -n --arg path "$path" '{path: $path}' >>"$tmp/deletions"
+		continue
+	fi
+	[[ $old =~ ^(000000|100644)$ && $new = 100644 ]] ||
+		die "$path goes from mode $old to $new, and GitHub's API can commit only regular files that are not executable"
+	git cat-file blob "$blob" | base64 -w0 |
+		jq -Rs --arg path "$path" '{path: $path, contents: .}' >>"$tmp/additions"
+done <"$tmp/raw"
+
+# The repository's ID, and the commit BRANCH is at now, if BRANCH exists.
+at=$(gh api graphql -f owner="${repo%%/*}" -f name="${repo#*/}" -f ref="refs/heads/$branch" -f query='
+	query($owner: String!, $name: String!, $ref: String!) {
+	  repository(owner: $owner, name: $name) { id ref(qualifiedName: $ref) { target { oid } } }
+	}' --jq "\"\(.data.repository.id) \(.data.repository.ref.target.oid // \"$zero\")\"") ||
+	die "GitHub did not say where $branch is"
+read -r id before <<<"$at"
+
+# update_refs REFS: makes every update in the JSON list REFS, or none.
+update_refs() {
+	jq -n --arg id "$id" --argjson refs "$1" '{
+		query: "mutation($id: ID!, $refs: [RefUpdate!]!) { updateRefs(input: {repositoryId: $id, refUpdates: $refs}) { clientMutationId } }",
+		variables: {id: $id, refs: $refs}}' |
+		gh api graphql --input - >/dev/null
+}
+ref_update() { # NAME AFTER [BEFORE]
+	jq -n --arg name "refs/heads/$1" --arg after "$2" --arg before "${3-}" \
+		'{name: $name, afterOid: $after, force: true} + if $before == "" then {} else {beforeOid: $before} end'
+}
+
+# The branch the commit is made on starts at the parent, also when an
+# earlier run left it behind.
+update_refs "[$(ref_update "$signing" "$parent")]" || die "GitHub did not make the branch $signing"
+trap 'rm -rf -- "$tmp"
+	update_refs "[$(ref_update "$signing" "$zero")]" || echo "::warning::open-bump: the branch $signing is left behind; the next run resets it" >&2' EXIT
+
+commit=$(jq -n --arg repo "$repo" --arg branch "$signing" --arg parent "$parent" --arg message "${MESSAGE:?}" \
+	--slurpfile additions "$tmp/additions" --slurpfile deletions "$tmp/deletions" '{
+		query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }",
+		variables: {input: {
+			branch: {repositoryNameWithOwner: $repo, branchName: $branch},
+			expectedHeadOid: $parent,
+			message: {headline: $message},
+			fileChanges: {additions: $additions, deletions: $deletions}}}}' |
+	gh api graphql --input - --jq .data.createCommitOnBranch.commit.oid) ||
+	die "GitHub did not make the commit on $signing"
+
+answer=$(gh api "repos/$repo/git/commits/$commit" \
+	--jq '"\(.tree.sha) \(.verification.verified) \(.verification.reason)"') ||
+	die "GitHub did not give the commit $commit back"
+read -r got verified reason <<<"$answer"
+[ "$got" = "$tree" ] || die "the commit $commit holds the tree $got, and the working tree is $tree"
+[ "$verified" = true ] || die "GitHub does not call the commit $commit verified: $reason"
+
+# BRANCH moves to the commit only from where it was above, and the branch
+# the commit was made on goes in the same step.
+update_refs "[$(ref_update "$branch" "$commit" "$before"), $(ref_update "$signing" "$zero" "$commit")]" ||
+	die "GitHub did not move $branch from $before to $commit"
+trap 'rm -rf -- "$tmp"' EXIT
+
+# One pull request from BRANCH to the base: the open one, or a new one.
+body=$(printf %s "${BODY:?}")
+pr=$(gh api "repos/$repo/pulls?state=open&head=${repo%%/*}:$branch&base=$base" --jq '.[0].number // empty')
+if [ -n "$pr" ]; then
+	gh api -X PATCH "repos/$repo/pulls/$pr" -f title="${TITLE:?}" -f body="$body" >/dev/null
+else
+	pr=$(gh api "repos/$repo/pulls" -f title="${TITLE:?}" -f body="$body" -f head="$branch" -f base="$base" --jq .number)
+fi
+echo "open-bump: #$pr carries $commit, which GitHub signed" >&2
+echo "pull-request-number=$pr"

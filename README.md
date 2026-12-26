@@ -108,7 +108,7 @@ The trial's files are checked against their own `SHA256SUMS`. The delivery scrip
 
 ## How a new release reaches the packages
 
-The watcher, `.github/workflows/update.yml`, looks for a new vtium release every day, when it is run by hand, and at once when vtium sends this repository a `repository_dispatch` event of type `vtium-release`. When vtium has published a release newer than the one the packaging builds, pre-releases included, `./bump-release` moves `sources.tsv` to that release's files, with the SHA-256 values from the release's `SHA256SUMS`, adds an entry for the new version to `debian/changelog`, and rewrites the tag in the table above. The watcher checks the build provenance attestation of each new file, then opens a pull request from the branch `bump/vtium-release` and queues it to merge.
+The watcher, `.github/workflows/update.yml`, looks for a new vtium release every day, when it is run by hand, and at once when vtium sends this repository a `repository_dispatch` event of type `vtium-release`. When vtium has published a release newer than the one the packaging builds, pre-releases included, `./bump-release` moves `sources.tsv` to that release's files, with the SHA-256 values from the release's `SHA256SUMS`, adds an entry for the new version to `debian/changelog`, and rewrites the tag in the table above. The watcher checks the build provenance attestation of each new file, then opens a pull request from the branch `bump/vtium-release` and queues it to merge. GitHub makes and signs the commit for `ci/open-bump`, so it shows as verified, with the owner of `BUMP_PAT` as its author.
 
 The build, `.github/workflows/build.yml`, runs `ci/build-deb` and the tests for each pull request, each push to main and by hand. Its check `gate`, which main's branch rule can require, lets the pull request merge. The separate [candidate and draft workflows](delivery.md) use a signed approval after the tests in two booted guests.
 
@@ -120,6 +120,7 @@ The watcher needs the secret `BUMP_PAT`: a fine-grained token whose resource own
 
 ```sh
 ./test-bump-release
+./test-open-bump
 ./test-seat-split
 ./test-prepare-source
 ./test-build-candidate
@@ -127,7 +128,7 @@ The watcher needs the secret `BUMP_PAT`: a fine-grained token whose resource own
 
 `test-seat-split` gives the maintainer scripts a stand-in for systemd and checks the upgrade and removal messages for a running seat with the privilege split. It leaves your VTs alone. It also checks what an upgrade says about newly shipped resources and about the commands that left the package, and needs dpkg.
 
-`test-bump-release` tests `bump-release` in a scratch clone with stand-in answers from GitHub, and needs git, jq and dpkg.
+`test-bump-release` tests `bump-release` in a scratch clone with stand-in answers from GitHub, and needs git, jq and dpkg. `test-open-bump` tests `ci/open-bump` in scratch repositories with a stand-in for `gh`, and needs git and jq.
 
 `test-prepare-source` lays out build trees from small stand-ins for the releases, and needs tar and zstd.
 
