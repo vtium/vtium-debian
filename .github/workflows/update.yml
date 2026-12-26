@@ -1,18 +1,19 @@
-name: watch vtium's releases
+name: watch the releases
 
-# The watcher. When vtium publishes a release newer than the one the
-# packaging builds, pre-releases included, it moves the packaging to that
-# release in one pull request (./bump-release). The watcher queues the pull
-# request to merge once build.yml's gate passes. The maintainer requests a candidate
-# build and reviews the guest results before staging a release.
+# The watcher. It follows the releases of vtium, vtium-config and vtium-tools,
+# each in a job and a pull request of its own. When one of them publishes a
+# release newer than the one its source package builds, pre-releases included,
+# the watcher moves that package to the release (./bump-release). It queues the
+# pull request to merge once build.yml's gate passes. The maintainer requests a
+# candidate build and reviews the guest results before staging a release.
 on:
   schedule:
     - cron: '41 5 * * *'
   workflow_dispatch:
-  # vtium's release workflow can send this event to start the watcher at
-  # once instead of at the next scheduled run.
+  # Each program's release workflow can send its event to start the watcher at
+  # once instead of at the next scheduled run. Every event looks at all three.
   repository_dispatch:
-    types: [vtium-release]
+    types: [vtium-release, vtium-config-release, vtium-tools-release]
 
 # Two runs at once would race to push the same branch.
 concurrency:
@@ -44,7 +45,7 @@ jobs:
       # git asks this URL before every push, and GitHub answers 200 only to a
       # token that may push to the repository. A token that may only read it
       # gets 403. The check runs on every run, so a manual run of the watcher
-      # proves a new token even when vtium has published no new release.
+      # proves a new token even when there is no new release.
       - name: Check that the bump token may push
         env:
           BUMP_PAT: ${{ secrets.BUMP_PAT }}
@@ -64,11 +65,23 @@ jobs:
   bump:
     needs: preflight
     runs-on: ubuntu-24.04
+    # Each source package follows the releases of the repository of its own
+    # name. When one job fails, the others still run.
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        package: [vtium, vtium-config, vtium-tools]
     defaults:
       run:
         shell: bash
-    # The identity bump-release signs the new changelog entry with.
+    # BRANCH holds the package's bump, and each commit message there starts
+    # with SUBJECT, which is how the watcher knows its own commits. WATCHER_NAME
+    # and WATCHER_EMAIL sign the new changelog entry.
     env:
+      PACKAGE: ${{ matrix.package }}
+      BRANCH: bump/${{ matrix.package }}-release
+      SUBJECT: "bump: the packages build ${{ matrix.package }}"
       WATCHER_NAME: vtium-debian watcher
       WATCHER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
     steps:
@@ -77,21 +90,23 @@ jobs:
           persist-credentials: false
 
       # bump-release prints key=value lines, which become this step's
-      # outputs, or nothing when the packaging already builds the newest
-      # release. Every step below is guarded on the output tag.
-      - name: Find vtium's newest release
+      # outputs, or nothing when the package already builds the newest release
+      # or the program has none yet. Every step below is guarded on the output
+      # tag.
+      - name: Find the newest release
         id: up
         env:
           GH_TOKEN: ${{ github.token }}
           DEBFULLNAME: ${{ env.WATCHER_NAME }}
           DEBEMAIL: ${{ env.WATCHER_EMAIL }}
-        run: ./bump-release >> "$GITHUB_OUTPUT"
+        run: ./bump-release "$PACKAGE" >> "$GITHUB_OUTPUT"
 
       # Each release file the bump now pins is downloaded, checked against
       # the SHA-256 sources.tsv now names, and checked against the build
-      # provenance attestation that vtium's release workflow made for it
+      # provenance attestation that the program's release workflow made for it
       # from the release's tag. A file that fails either check stops the
-      # watcher before it opens a pull request.
+      # watcher before it opens a pull request, and so does a sources.tsv that
+      # does not name three files of the release.
       - name: Check the new release files
         if: steps.up.outputs.tag
         env:
@@ -99,11 +114,17 @@ jobs:
           TAG: ${{ steps.up.outputs.tag }}
         run: |
           dir=$(mktemp -d)
+          read -r folder _ < <(ci/package "$PACKAGE")
+          rows=$(grep -F "/vtium/$PACKAGE/releases/download/$TAG/" "$folder/sources.tsv" || true)
+          [ "$(wc -l <<<"$rows")" = 3 ] || {
+            echo "::error::$folder/sources.tsv does not name three files of $PACKAGE $TAG."
+            exit 1
+          }
           while IFS=$'\t' read -r name sha url; do
             curl -fsSL --proto =https -o "$dir/$name" "$url"
             echo "$sha  $dir/$name" | sha256sum --check
-            gh attestation verify "$dir/$name" --repo vtium/vtium --source-ref "refs/tags/$TAG"
-          done < <(grep -F "/vtium/vtium/releases/download/$TAG/" sources.tsv)
+            gh attestation verify "$dir/$name" --repo "vtium/$PACKAGE" --source-ref "refs/tags/$TAG"
+          done <<<"$rows"
           rm -rf "$dir"
 
       # The watcher leaves the open bump pull request as it is when it already
@@ -111,7 +132,9 @@ jobs:
       # write, such as a packaging change a person pushed onto it. Rewriting
       # it would rebuild the branch from main and drop that commit. ci/open-bump
       # tells the watcher's own commits, which GitHub makes and signs, from
-      # others.
+      # others. A pull request from a fork can have a branch of the same name,
+      # and the watcher must never queue that one to merge, so it looks only at
+      # branches of this repository.
       - name: Look at the open bump pull request
         id: open
         if: steps.up.outputs.tag
@@ -119,33 +142,32 @@ jobs:
           GH_TOKEN: ${{ secrets.BUMP_PAT }}
           TAG: ${{ steps.up.outputs.tag }}
         run: |
-          pr=$(gh pr list -R "$GITHUB_REPOSITORY" --head bump/vtium-release --state open --json number --jq '.[0].number // empty')
+          pr=$(gh pr list -R "$GITHUB_REPOSITORY" --head "$BRANCH" --state open --json number,isCrossRepository --jq 'map(select(.isCrossRepository | not)) | .[0].number // empty')
           [ -n "$pr" ] || exit 0
           echo "number=$pr" >> "$GITHUB_OUTPUT"
           title=$(gh pr view "$pr" -R "$GITHUB_REPOSITORY" --json title --jq .title)
-          foreign=$(ci/open-bump foreign "$pr" "bump: the packages build vtium ")
-          if [ "$title" = "vtium $TAG" ]; then
-            echo "::notice::#$pr already proposes vtium $TAG, so the watcher leaves it as it is."
+          foreign=$(ci/open-bump foreign "$pr" "$SUBJECT ")
+          if [ "$title" = "$PACKAGE $TAG" ]; then
+            echo "::notice::#$pr already proposes $PACKAGE $TAG, so the watcher leaves it as it is."
             echo "skip=true" >> "$GITHUB_OUTPUT"
           elif [ -n "$foreign" ]; then
-            echo "::notice::#$pr carries commits the watcher did not write ($foreign), so the watcher leaves it as it is and proposes vtium $TAG once #$pr merges or closes."
+            echo "::notice::#$pr carries commits the watcher did not write ($foreign), so the watcher leaves it as it is and proposes $PACKAGE $TAG once #$pr merges or closes."
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
 
-      # One branch for every bump: when vtium publishes another release
-      # before the last bump merged, the watcher rewrites the open pull
-      # request to the newer release instead of opening a second one.
+      # One branch for every bump of a package: when the program publishes
+      # another release before the last bump merged, the watcher rewrites the
+      # open pull request to the newer release instead of opening a second one.
       # ci/open-bump has GitHub make the commit, so it is signed.
       - name: Open the pull request
         id: pr
         if: steps.up.outputs.tag && steps.open.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ secrets.BUMP_PAT }}
-          BRANCH: bump/vtium-release
-          TITLE: "vtium ${{ steps.up.outputs.tag }}"
-          MESSAGE: "bump: the packages build vtium ${{ steps.up.outputs.tag }}, in place of ${{ steps.up.outputs.current }}"
+          TITLE: "${{ matrix.package }} ${{ steps.up.outputs.tag }}"
+          MESSAGE: "${{ env.SUBJECT }} ${{ steps.up.outputs.tag }}${{ steps.up.outputs.current != 'none' && format(', in place of {0}', steps.up.outputs.current) || '' }}"
           BODY: |
-            vtium published the release [${{ steps.up.outputs.tag }}](${{ steps.up.outputs.url }})${{ steps.up.outputs.prerelease == 'true' && ', a pre-release,' || '' }} and the packaging built ${{ steps.up.outputs.current }}. The watcher (`.github/workflows/update.yml`, which runs `./bump-release`) moves `sources.tsv` to the new release's source archive, vendor archive and crate manifest, with the SHA-256 values from the release's `SHA256SUMS`, adds the entry `${{ steps.up.outputs.version }}` to `debian/changelog`, and rewrites the tag in the README's table. It downloaded each new file and checked it against that SHA-256 and against the build provenance attestation vtium's release workflow made from the tag.
+            ${{ matrix.package }} published the release [${{ steps.up.outputs.tag }}](${{ steps.up.outputs.url }})${{ steps.up.outputs.prerelease == 'true' && ', a pre-release,' || '' }} and the packaging ${{ steps.up.outputs.current != 'none' && format('built {0}', steps.up.outputs.current) || 'has built no release of it yet' }}. The watcher (`.github/workflows/update.yml`, which runs `./bump-release${{ matrix.package != 'vtium' && format(' {0}', matrix.package) || '' }}`) moves `${{ matrix.package != 'vtium' && format('{0}/', matrix.package) || '' }}sources.tsv` to the new release's source archive, vendor archive and crate manifest, with the SHA-256 values from the release's `SHA256SUMS`, adds the entry `${{ steps.up.outputs.version }}` to `${{ matrix.package != 'vtium' && format('{0}/', matrix.package) || '' }}debian/changelog`${{ steps.up.outputs.current == 'none' && ' unless it is there already' || '' }}, and rewrites the tag in the README's table. It downloaded each new file and checked it against that SHA-256 and against the build provenance attestation ${{ matrix.package }}'s release workflow made from the tag.
 
             build.yml builds the packages from the new release with no network, runs lintian, and installs them in a fresh Debian 13. The watcher queues this pull request to merge once that build's gate passes, unless `ci/.no-auto-merge` holds it. After the merge, the maintainer can request a candidate build. A draft requires a signed approval of the guest results and the exact package files. A commit pushed onto this pull request stays: the watcher leaves a bump pull request alone once it carries a commit the watcher did not write.
         run: ci/open-bump >> "$GITHUB_OUTPUT"
