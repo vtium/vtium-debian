@@ -119,7 +119,7 @@ jobs:
           GH_TOKEN: ${{ secrets.BUMP_PAT }}
           TAG: ${{ steps.up.outputs.tag }}
         run: |
-          pr=$(gh pr list -R "$GITHUB_REPOSITORY" --head bump/vtium-release --state open --json number --jq '.[0].number // empty')
+          pr=$(gh pr list -R "$GITHUB_REPOSITORY" --head bump/vtium-release --state open --json number,isCrossRepository --jq 'map(select(.isCrossRepository | not)) | .[0].number // empty')
           [ -n "$pr" ] || exit 0
           echo "number=$pr" >> "$GITHUB_OUTPUT"
           title=$(gh pr view "$pr" -R "$GITHUB_REPOSITORY" --json title --jq .title)
