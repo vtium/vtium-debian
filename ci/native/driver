@@ -2,7 +2,7 @@
 set -euo pipefail
 repo=$1
 work=$2
-driver=ad59f958fe22c82c3e87e56376a211a74ea49aed
+driver=2d77f3ac13151ff1d0f1ae3fce39e7bc1000d3f4
 git -C "$repo" archive "$driver" tools/tier3/native tools/tier3/t3_common.py \
     tools/tier3/t3_qemu.py tools/tier3/t3img.py tools/tier3/guest/tier3-install \
     tools/tier3/guest/tier3-install.service | tar -x -C "$work"

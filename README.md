@@ -136,7 +136,7 @@ The watcher needs the secret `BUMP_PAT`: a fine-grained token whose resource own
 
 ## Boot the native packages and prepare a download
 
-Use the two build directories from `ci/build-deb`. Keep the older pair and its original checksums. This example upgrades Alpha 13 to the candidate revision in `debian/changelog`. Set `VTIUM` to a clone of vtium/vtium containing the [pinned driver](https://github.com/vtium/vtium/tree/ad59f958fe22c82c3e87e56376a211a74ea49aed/tools/tier3/native). The packager pins that tool independently of the source release and its vendored dependencies.
+Use the two build directories from `ci/build-deb`. Keep the older pair and its original checksums. This example upgrades Alpha 13 to the candidate revision in `debian/changelog`. Set `VTIUM` to a clone of vtium/vtium containing the [pinned driver](https://github.com/vtium/vtium/tree/2d77f3ac13151ff1d0f1ae3fce39e7bc1000d3f4/tools/tier3/native). The packager pins that tool independently of the source release and its vendored dependencies.
 
 Use Linux x86_64 with KVM, rustc, Python 3.11 or newer, QEMU, and xorriso. Set `IMAGE` to `debian-13-generic-amd64-20261015-2632.qcow2`, the pristine cloud image pinned by `ci/native/image.sha256`. Only the seed boot uses networking to install runtime dependencies from Debian. These dependencies can change with the mirror. Both test guests then run offline with systemd and logind.
 
