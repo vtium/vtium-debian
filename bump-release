@@ -41,9 +41,11 @@
 # lowercase letters, digits and dots, the same tags vtium-arch's
 # bump-release takes. It passes over a release whose tag has any other
 # form, and prints a ::warning:: line about it on stderr, which the watcher
-# shows as a warning on its run. An answer from the API that is not a JSON
-# list of releases fails the run, and so does a SHA256SUMS that cannot be
-# read. A failed run changes no file.
+# shows as a warning on its run. When no release is left to take, as before a
+# program's first one, bump-release prints a ::notice:: line on stderr and
+# succeeds. An answer from the API that is not a JSON list of releases fails
+# the run, and so does a SHA256SUMS that cannot be read. A failed run changes
+# no file.
 #
 # With another PACKAGE, bump-release reads the releases of vtium/PACKAGE, and moves
 # PACKAGE/sources.tsv, PACKAGE/debian/changelog and PACKAGE's row of the
@@ -168,7 +170,11 @@ fi
 # error page, and bump-release fails with it, rather than read the answer as
 # no newer release.
 [ -n "${releases//[[:space:]]/}" ] || die "GitHub's API gave an empty answer, which is not a list of releases"
-listed=$(jq -r 'if type == "array" then .[] | select(.draft | not) | [.tag_name, (.prerelease | tostring), .html_url] | @tsv else error("not a list of releases") end' <<<"$releases" 2>&1) ||
+listed=$(jq -r 'if type == "array" and all(.[]; type == "object"
+		and (.tag_name | type) == "string" and (.html_url | type) == "string"
+		and (.draft | type) == "boolean" and (.prerelease | type) == "boolean")
+	then .[] | select(.draft | not) | [.tag_name, (.prerelease | tostring), .html_url] | @tsv
+	else error("not a list of releases") end' <<<"$releases" 2>&1) ||
 	die "GitHub's API answered with something other than a list of releases: ${listed:0:200}"
 
 # The newest release that qualifies: no draft, and no pre-release unless
@@ -188,7 +194,10 @@ while IFS=$'\t' read -r tag pre url; do
 	fi
 done <<<"$listed"
 
-[ -n "$best" ] || exit 0
+if [ -z "$best" ]; then
+	printf '::notice::%s has no release yet that bump-release takes, so there is nothing to move to\n' "$repo" >&2
+	exit 0
+fi
 newer "$best_upstream" "$upstream" || exit 0
 
 # The README's table of packages names the tag in the package's row, and

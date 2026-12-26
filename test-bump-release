@@ -138,8 +138,19 @@ api "$tmp/same.json" "$start:pre" v0.1.0-alpha.1:pre
 unchanged "the release the packaging builds changes nothing" "$(run "$tmp/same.json")"
 api "$tmp/older.json" v0.1.0-alpha.1:pre v0.0.9
 unchanged "an older release changes nothing" "$(run "$tmp/older.json")"
+# A program with no release yet, as vtium-config and vtium-tools are before
+# their first one, changes nothing. The run passes, and a notice says so.
 api "$tmp/empty.json"
-unchanged "no release at all changes nothing" "$(run "$tmp/empty.json")"
+for p in vtium vtium-config vtium-tools; do
+	git reset -q --hard "$base"
+	if ! out=$(VTIUM_RELEASES_JSON=$tmp/empty.json ./bump-release "$p" 2>"$tmp/err"); then
+		fail "no release of $p passes" "it failed: $(cat "$tmp/err")"
+	else
+		unchanged "no release of $p passes and changes nothing" "$out"
+	fi
+	grep -qF "::notice::vtium/$p has no release yet" "$tmp/err" && ok "a notice says that $p has no release" ||
+		fail "a notice says that $p has no release" "stderr: $(cat "$tmp/err")"
+done
 
 # A draft is passed over, however new.
 api "$tmp/draft.json" v9.0.0:draft "$start:pre"
@@ -233,8 +244,10 @@ grep -qF '::warning::bump-release passes over the release v9.0.0-RC.1' <<<"$err"
 # changes nothing, rather than read as no newer release.
 printf '<html>API rate limit exceeded</html>\n' >"$tmp/html.json"
 printf '{"message":"API rate limit exceeded"}\n' >"$tmp/object.json"
+printf '[{"message":"Server Error"}]\n' >"$tmp/no-tag.json"
+printf '[null]\n' >"$tmp/null.json"
 : >"$tmp/blank.json"
-for answer in html object blank; do
+for answer in html object no-tag null blank; do
 	try run "$tmp/$answer.json"
 	if [ "$bump_status" != 0 ] && grep -qE "GitHub's API (answered with something other than a list|gave an empty answer)" <<<"$err" &&
 		[ -z "$(git status --porcelain)" ]; then
@@ -266,7 +279,7 @@ git reset -q --hard "$base"
 sed -i 's/^include_prereleases=yes$/include_prereleases=no/' bump-release
 grep -qx 'include_prereleases=no' bump-release || fail "the setting include_prereleases" "bump-release has no line include_prereleases=yes"
 git commit -q -am "releases only"
-out=$(VTIUM_RELEASES_JSON=$tmp/newer.json ./bump-release)
+out=$(VTIUM_RELEASES_JSON=$tmp/newer.json ./bump-release 2>/dev/null)
 [ -z "$out" ] && [ -z "$(git status --porcelain)" ] && ok "with include_prereleases=no, a pre-release changes nothing" ||
 	fail "with include_prereleases=no, a pre-release changes nothing" "it printed '$out'"
 out=$(VTIUM_RELEASES_JSON=$tmp/final.json ./bump-release)
@@ -349,6 +362,28 @@ for p in vtium-config vtium-tools; do
 	[ "$(git diff -U0 -- README.md | grep -c '^[-+]| ')" = 2 ] && git diff -U0 -- README.md | grep "^+| \`$p\` |.*the tag \`v9.0.0-alpha.1\`" >/dev/null &&
 		ok "the README's row of $p names the new tag, and the other rows stay" ||
 		fail "the README's row of $p names the new tag, and the other rows stay" "$(git diff -U0 -- README.md)"
+done
+
+# The three bumps can be open at once, and each merges into main after the
+# others. git calls two changes to neighboring lines a conflict, so the rows
+# that they change in the README's table must not be next to each other.
+git reset -q --hard "$before"
+export VTIUM_SHA256SUMS=$tmp/sums
+api "$tmp/together.json" v9.0.0-alpha.1:pre
+for p in vtium vtium-config vtium-tools; do
+	git checkout -q -B "bump-$p" "$before"
+	[ "$p" = vtium ] || export VTIUM_SHA256SUMS=$tmp/$p
+	VTIUM_RELEASES_JSON=$tmp/together.json ./bump-release "$p" >/dev/null
+	git commit -q -am "the bump of $p"
+done
+git checkout -q -B together "$before"
+for p in vtium vtium-config vtium-tools; do
+	if out=$(git merge -q --no-edit "bump-$p" 2>&1); then
+		ok "the bump of $p merges beside the others"
+	else
+		fail "the bump of $p merges beside the others" "$out"
+		git merge --abort
+	fi
 done
 git reset -q --hard "$before"
 try ./bump-release vtium-fonts

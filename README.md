@@ -11,10 +11,10 @@ This repository is the Debian packaging of [vtium](https://github.com/vtium/vtiu
 | Package | What it installs | What it builds from |
 |---|---|---|
 | `vtium` | the console for a desktop or laptop, with the features `images logind gpu bidi libseat filters scroll-pan split session-processes`, the GPU path on by default, the image and font helpers, vtium's font files and the font sets in `/etc/vtium/fonts`, the same build as vtium-arch's `vtium` | a release: the tag `v0.1.0-alpha.18`, from its source archive and its vendor archive |
-| `vtium-config` | [vtium's configuration tool](https://github.com/vtium/vtium-config), which runs as `vtium config`, `vtium-config` or `vtcfg` | a release of vtium-config: the tag `v0.1.0-alpha.19` |
 | `vtium-terminfo` | vtium's terminfo entry `xterm-vtium` and its alias `vtium`, which `vtium` depends on, and which a machine that reaches a vtium console over ssh installs alone | the same release as `vtium` |
-| `vtium-tools` | [small tools for the terminal](https://github.com/vtium/vtium-tools): a markdown reader, an ANSI art viewer and a command that copies text, also as `vtium-clipboard` and `vticlip` | a release of vtium-tools: the tag `v0.1.0-alpha.19` |
+| `vtium-config` | [vtium's configuration tool](https://github.com/vtium/vtium-config), which runs as `vtium config`, `vtium-config` or `vtcfg` | a release of vtium-config: the tag `v0.1.0-alpha.19` |
 | `vtium-tools-vt` | the command `vt`, a short name for `vtium-tools` | the same release as `vtium-tools` |
+| `vtium-tools` | [small tools for the terminal](https://github.com/vtium/vtium-tools): a markdown reader, an ANSI art viewer and a command that copies text, also as `vtium-clipboard` and `vticlip` | a release of vtium-tools: the tag `v0.1.0-alpha.19` |
 
 The console, vtium-config and vtium-tools are released at different times, so each has a source package of its own. The console's is at the top of this repository. The other two are in [vtium-config](vtium-config) and [vtium-tools](vtium-tools), each with its own `debian/` and `sources.tsv`.
 
